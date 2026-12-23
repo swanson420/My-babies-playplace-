@@ -44,7 +44,7 @@ They stay separate repos with separate deploys, so a broken Game Room leaves the
 
 ## 3. Ease-of-use rules
 
-Every step must pass these.
+Every front-end batch must pass these.
 
 1. Works one-handed on a phone 360 px wide, with no sideways scrolling.
 2. Tap targets are at least 48 px. Main buttons are bigger.
@@ -62,14 +62,15 @@ Every step must pass these.
 Builder AIs must follow these and must not swap tools.
 
 - **Hosting:** Cloudflare Workers Free, one Worker per part, each serving its own pages and API. The Hub forwards `/games/*` to the Game Room. The Game Room Worker must be deployed before the Hub can link to it.
-- **Code:** TypeScript (strict), React, Vite, Hono for the API, Vitest for tests.
+- **Code:** TypeScript (strict), Hono for the API, Vitest for tests. React and Vite arrive with the front end in Batch 6.
 - **Database:** one D1 database used by both parts. Only the Hub repo changes its tables.
 - **Files:** one private R2 bucket for songs, ROMs, covers, drawings, and saves. Files are only served through the API after a login check. Songs must support range requests or seeking breaks on iPhones.
 - **Updates:** the page checks for changes every few seconds while visible and stops when hidden. No WebSockets.
 - **Deploys:** Cloudflare builds from GitHub when `main` changes. Wrangler can't be relied on in Termux because its runtime has no Android build. Run it only with `npx` in Cloudflare's build, never as a project dependency. Don't use the Cloudflare Vite plugin, which has the same problem.
-- **Build rule: only `main` builds.** Work happens on branches, and pushing a branch builds nothing. A finished batch is merged into `main` in one push, which makes one build. On GitHub, `.github/workflows/check.yml` enforces this; don't change its triggers. On Cloudflare, set the production branch to `main` and turn off Preview Builds in both projects.
+- **Build rule: only `main` builds.** Work happens on branches, and pushing a branch builds nothing. Finished work is merged into `main` in one push, which makes one build. Back-end batches can wait on their branches and go to `main` together. On GitHub, `.github/workflows/check.yml` enforces this; don't change its triggers. On Cloudflare, set the production branch to `main` and turn off Preview Builds in both projects.
 - **Checks:** GitHub Actions runs `npm run check` (types, tests, build) only when `main` changes or when started by hand. It also fails if a ROM, save, song, or `.env` file is in the repo. `.gitignore` blocks them too.
-- **Progress file:** each repo has a `PROGRESS.md`. Every step updates it with what exists, the API routes, the tables, and known problems, so the next AI doesn't guess or rebuild.
+- **Progress file:** each repo has a `PROGRESS.md`. Every batch updates it with what exists, the tables, and known problems, so the next AI doesn't guess or rebuild.
+- **Back-end tests** run without Cloudflare tools: a small stand-in for D1 using Node's built-in `node:sqlite`, and an in-memory stand-in for R2, both in test folders only. The reviewer also runs each batch on Cloudflare's real local runtime.
 - **Pictures** are shrunk on the phone before uploading.
 
 ### Free limits to respect
@@ -82,13 +83,13 @@ Checked against Cloudflare's docs in December 2026.
 | Work per request | 10 ms CPU | No slow password hashing or image processing on the server |
 | Database size | 500 MB | Text and small data only |
 | Database use | 5 million rows read and 100,000 written a day | Index anything checked repeatedly, and never write just because a page checked for changes |
-| One website file | 25 MB | Check the emulator files fit in A2 |
+| One website file | 25 MB | Check the emulator files fit in Batch 7 |
 | File storage | 10 GB a month | **App refuses uploads past 8 GB. Going over is billed.** |
 | One upload | 100 MB | Limits: song 15 MB, ROM 40 MB, picture 5 MB |
 
 ### Security
 
-Keep it simple until step F2. Until then it's just avatar and PIN, with nothing extra to set up or type.
+Keep it simple until the privacy step in Batch 10. Until then it's just avatar and PIN, with nothing extra to set up or type.
 
 - PINs: salted HMAC-SHA-256 using a secret stored in Cloudflare. Slow hashing would break the CPU limit.
 - Five wrong PINs locks that account **on that device** for 5 minutes, so kids can't lock each other out.
@@ -134,94 +135,73 @@ The server stores the seed, the moves, **and the current state**. Games resume f
 - **Exit:** away from the game buttons, and it saves first.
 - **iPhones:** add the site to the home screen to lose the address bar. Sound starts after the first tap.
 
-## 6. Build steps
+## 6. Build order
 
-Work goes in **batches**. The builder AI does a batch's steps in order, the reviewer tests the whole batch, and it goes online once.
+### The rule: back end first, then a thin front end
 
-| Batch | Steps | What it gives you |
+1. **Finish the entire back end before any real screens.** Never build both in the same batch.
+2. **The back end does all the thinking:** permissions, game rules, coins, limits, saving. It must be fully usable and tested with no screens at all.
+3. **The front end stays thin.** It shows what the server sends and sends back what was tapped. It never decides who may do something, who won, or how many coins are earned. The emulator, sound, and drawing do run on the phone, because they have to.
+4. **`API.md` is the handoff.** Every back-end batch documents each route: who may call it, what goes in, what comes out, and its errors. Front-end builders work only from that.
+5. During front-end batches the back end is frozen. If a screen needs something missing, stop and make a separate back-end fix first.
+
+Each batch is finished and reviewed before the next one starts.
+
+### Back end
+
+| Batch | Build | Done when |
 |---|---|---|
-| **1** | A1, A3, A4 | Hub with its look and working logins |
-| **2** | A2, B1 to B5 | The whole arcade |
-| **3** | C1 to C4 | Rooms, message board, admin page |
-| **4** | D1 to D4 | Family games |
-| **5** | E1 to E3 | Drawing, coins, chat |
-| **6** | F1 to F3 | Music, privacy step, journals |
+| **1. Accounts** | Project setup, database, first admin setup, avatar list, PIN login, lockout, logout, switch person, admin controls (names, colors, PIN resets, unlock) | Four accounts work, wrong PINs lock only that device, logins last, kids are refused on every admin route |
+| **2. Files and arcade** | Private storage, upload limits, 8 GB stop, game library, who sees what, favorites, recently played, saves and snapshots. Create the Game Room repo and link it at `/games/` | Logged-out people get no files, kids can't upload, kids never see each other's saves, a newer save is never silently replaced |
+| **3. Rooms and family** | Room settings, sticky notes, drawings, stickers, message board, reactions, chat, unread dots, coins, room items, "Something broke" notes | Private chats reach only their members, and coins come only from the server and never twice for one game |
+| **4. Family games** | Lobby, saved turns, computer players, and rules for Connect Four, Checkers, Uno-style, Battleship | Bots finish full games of all four, illegal moves are refused, hidden cards and ships never appear in another player's data |
+| **5. Music and journals** | Songs, playlists, favorites, family library, seeking, encrypted journals, backup and restore | Seeking works, another kid and the admin are both refused journals, a backup restores into an empty database and matches |
 
-No hosting account is needed until Batch 1 passes review. Cloudflare is the recommended host and the code is written for it.
+**Back-end finish line:** put it online once and run every route against the real host. Fix what breaks before starting screens.
 
-### Stage A: Foundations
-| Step | Build | Done when |
+**Emulator check, any time before Batch 7:** try one SNES and one GBA game in the EmulatorJS online demo on each kid's phone. If they run badly, change the arcade plan before building its screens.
+
+### Front end
+
+Every front-end batch must pass section 3.
+
+| Batch | Build | Done when |
 |---|---|---|
-| **A1** | Empty Hub app, checks, `PROGRESS.md`, Cloudflare deploy | A hello page opens on a phone, pushing to `main` updates it, and pushing another branch doesn't |
-| **A2** | Game Room repo with an arcade test page: pick a file from the phone and play it. Nothing uploaded. Opens through the Hub at `/games/` | One SNES and one GBA game run smoothly with sound on each kid's phone, from the home-screen icon |
-| **A3** | Look and feel: three themes, bottom bar, shared buttons, home-screen install | A sample page passes section 3 in every theme |
-| **A4** | Database tables, admin setup, avatar and PIN login, lockout, switch person | Four accounts work, wrong PINs lock only that device, closing the browser keeps you logged in |
+| **6. Look and login** | Three themes, bottom bar, shared buttons, setup, avatar and PIN screens, home, switch person, admin screens, home-screen install | Everyone can log in and get around on a phone without help |
+| **7. Arcade** | Game shelf, admin upload, emulator page, touch layouts, button settings, controller, keyboard, saves | Save on one phone and continue on another; locking the phone mid-game loses at most a minute; the youngest can start, play, and exit alone |
+| **8. Rooms and family** | Rooms, decorating, sticky notes, drawing pad, sticker book, message board, chat, "Something broke" button | Drawing is smooth, undo works, and a post shows on another phone within 10 seconds |
+| **9. Family games** | Lobby and screens for all four games | Two phones can finish a game even if one closes halfway |
+| **10. Music and journals** | Music player, playlists, journals, backup button, privacy step | Music plays while moving around the Hub, and seeking works on iPhone |
 
-**A2 is the go or no-go test.** If games run badly on a phone, change the arcade plan before building the rest of it.
+**First family tryout: after Batch 8.** Fix what confuses them before going on.
 
-### Stage B: Arcade
-| Step | Build | Done when |
-|---|---|---|
-| **B1** | Game Room uses the Hub login | Tapping Games and Home never asks for a PIN, and logging out ends both |
-| **B2** | Admin upload, private storage, storage meter and 8 GB stop | A logged-out person can't open a file and a kid can't upload |
-| **B3** | Kids' shelf: covers, favorites, recently played | Each kid sees only allowed games |
-| **B4** | Online saves and snapshots | Save on one phone, continue on another; locking the phone mid-game loses at most a minute; kids never share saves |
-| **B5** | Touch layout, settings, controller, keyboard | The youngest can start, play, and exit without help |
+**Privacy step, before anyone uses journals:** make both repos private and add a one-time family code for new devices. Then check that Cloudflare still deploys and GitHub checks still run. Private repos have a monthly limit on free check minutes.
 
-### Stage C: Hub basics
-| Step | Build | Done when |
-|---|---|---|
-| **C1** | Rooms: greeting, wallpaper, posters, sticky notes | Each room looks different and changes save |
-| **C2** | Message board and reactions | A post shows on another phone within 10 seconds |
-| **C3** | Admin page and "Something broke" button | Admin can rename, recolor, reset PINs, and read notes |
-| **C4** | Backup download | The backup is restored into an empty test database and matches |
-
-**First family tryout: after Stage C.** Fix what confuses them before going on.
-
-### Stage D: Family games
-| Step | Build | Done when |
-|---|---|---|
-| **D1** | Lobby, saved turns, game rules module, Connect Four, computer player | Two phones can finish a game even if one closes halfway |
-| **D2** | Checkers | Forced jumps, multi-jumps, and kings are tested |
-| **D3** | Uno-style with original name and art | Other players' cards never reach your phone |
-| **D4** | Battleship | Ship spots stay hidden until hit |
-
-### Stage E: Fun extras
-| Step | Build | Done when |
-|---|---|---|
-| **E1** | Drawing pad and sticker book | Finger drawing is smooth, undo works, drawings save |
-| **E2** | Coins and room items | Coins are only given by the server and can't be earned twice for one game |
-| **E3** | Chat | One-to-one and group; kids are told what the admin can see |
-
-### Stage F: Music and journals
-| Step | Build | Done when |
-|---|---|---|
-| **F1** | Song uploads and player with playlists, shuffle, repeat | Music plays while moving around the Hub and seeking works on iPhone |
-| **F2** | Privacy step: make both repos private, and add a one-time family code for new devices | Cloudflare still deploys, GitHub checks still run, and a new device needs the code once |
-| **F3** | Journals | Another kid and the admin are both refused by the server |
-
-**Do F2 before journals.** Private repos have a monthly limit on free GitHub check minutes, so keep the checks quick.
+No hosting account is needed until the back-end finish line. Cloudflare is the recommended host and the code is written for it.
 
 ## 7. Instructions to paste into a builder AI
 
 ```
 You are building ONE batch of a family website. Read PLAN.md first and follow it.
-Batch to build: [NUMBER]. Do its steps in order.
+Batch to build: [NUMBER].
 
 Rules:
+- Follow the rule in section 6: back end first, thin front end after, never both.
 - Build only this batch. Don't add features, tools, or packages the plan doesn't call for.
-- Follow the ease-of-use rules in section 3 and technical decisions in section 4.
+- Follow the technical decisions in section 4. For front-end batches, also follow the ease-of-use rules in section 3.
 - No real names, secrets, songs, or ROMs in any file.
-- Never delete or weaken an existing test. Add tests for each step's "Done when".
+- Never delete or weaken an existing test. Add tests for the batch's "Done when".
 - Don't edit a database migration that already exists. Add a new one.
 - Give me complete files with their paths, never "rest stays the same".
   If you can, put them in one zip with paths starting at the repo root.
 - End with: files changed, any Cloudflare settings I must make,
   and what you did NOT test.
 
-- Update PROGRESS.md.
+- Update PROGRESS.md. For back-end batches, also update API.md.
+- For front-end batches, use only the routes in API.md. If one is missing, stop and tell me.
+- Do not change .github/workflows/check.yml.
 
-I'm attaching PLAN.md, PROGRESS.md, and the current code. If something is missing or unclear, ask before coding.
+I'm attaching PLAN.md, PROGRESS.md, API.md, and the current code. If something is missing or unclear, ask before coding.
 ```
 
 ## 8. Termux routine
@@ -257,11 +237,17 @@ git add -A && git status
 git commit -m "Batch 1"
 git push -u origin batch-1
 ```
-4. Once the reviewer passes the branch, put it on `main`. **This is the only push that builds:**
+4. Start the next batch from the one that just passed, so nothing is missing:
+
+```bash
+git switch batch-1
+git switch -c batch-2
+```
+5. When it's time to go online, merge the latest passed batch. **This is the only push that builds:**
 
 ```bash
 git switch main && git pull
-git merge batch-1
+git merge batch-5
 git push
 ```
 

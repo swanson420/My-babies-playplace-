@@ -88,9 +88,10 @@ Checked against Cloudflare's docs in December 2026.
 
 ### Security
 
+Keep it simple until step F2. Until then it's just avatar and PIN, with nothing extra to set up or type.
+
 - PINs: salted HMAC-SHA-256 using a secret stored in Cloudflare. Slow hashing would break the CPU limit.
-- **Family code:** each new device enters a longer code once, before any names or avatars appear. After that it's just avatar and PIN. Without it, a stranger who finds the address could keep guessing, since there are only 10,000 possible PINs. The admin can change the code or remove a device.
-- Five wrong PINs locks that account **on that device** for 5 minutes, so kids can't lock each other out. Wrong family codes are limited too.
+- Five wrong PINs locks that account **on that device** for 5 minutes, so kids can't lock each other out.
 - Forgotten admin PIN: set a new setup code in Cloudflare and use it once.
 - Login uses a random token in a secure, HTTP-only cookie. Only its hash is stored.
 - The server checks who is asking on every request. Hiding a button is not security.
@@ -143,7 +144,7 @@ One step is one AI chat and one branch. Finish and check it before starting the 
 | **A1** | Empty Hub app, checks, `PROGRESS.md`, Cloudflare deploy | A hello page opens on a phone, pushing to `main` updates it, and pushing another branch doesn't |
 | **A2** | Game Room repo with an arcade test page: pick a file from the phone and play it. Nothing uploaded. Opens through the Hub at `/games/` | One SNES and one GBA game run smoothly with sound on each kid's phone, from the home-screen icon |
 | **A3** | Look and feel: three themes, bottom bar, shared buttons, home-screen install | A sample page passes section 3 in every theme |
-| **A4** | Database tables, admin setup, family code, avatar and PIN login, lockout, switch person | Four accounts work, no names show before the family code, wrong PINs lock only that device, closing the browser keeps you logged in |
+| **A4** | Database tables, admin setup, avatar and PIN login, lockout, switch person | Four accounts work, wrong PINs lock only that device, closing the browser keeps you logged in |
 
 **A2 is the go or no-go test.** If games run badly on a phone, change the arcade plan before building the rest of it.
 
@@ -185,7 +186,7 @@ One step is one AI chat and one branch. Finish and check it before starting the 
 | Step | Build | Done when |
 |---|---|---|
 | **F1** | Song uploads and player with playlists, shuffle, repeat | Music plays while moving around the Hub and seeking works on iPhone |
-| **F2** | Make both repos private | Cloudflare still deploys and GitHub checks still run |
+| **F2** | Privacy step: make both repos private, and add a one-time family code for new devices | Cloudflare still deploys, GitHub checks still run, and a new device needs the code once |
 | **F3** | Journals | Another kid and the admin are both refused by the server |
 
 **Do F2 before journals.** Private repos have a monthly limit on free GitHub check minutes, so keep the checks quick.

@@ -295,7 +295,7 @@ git clone https://github.com/swanson420/My-babies-playplace-.git
 cd My-babies-playplace-
 git config user.name "admin"
 git config user.email "admin@example.invalid"
-git switch -c batch-1
+git switch --no-track -c batch-1 origin/claude/gracious-babbage-l57lao
 ```
 
 **Each seam** (example: `seam-1.1.zip` in Downloads):

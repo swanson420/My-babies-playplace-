@@ -62,14 +62,14 @@ Every front-end batch must pass these.
 Builder AIs must follow these and must not swap tools.
 
 - **Hosting:** Cloudflare Workers Free, one Worker per part, each serving its own pages and API. The Hub forwards `/games/*` to the Game Room. The Game Room Worker must be deployed before the Hub can link to it.
-- **Code:** TypeScript (strict), Hono for the API, Vitest for tests. React and Vite arrive with the front end in Batch 6.
+- **Code:** TypeScript (strict) and Hono for the API. Tests use Node's built-in runner (`node --test`) on the `.ts` files directly, so imports include `.ts` and only erasable TypeScript syntax is allowed. No packages with native parts in the back end, so everything runs in Termux. React and Vite arrive with the front end in Batch 6.
 - **Database:** one D1 database used by both parts. Only the Hub repo changes its tables.
 - **Files:** one private R2 bucket for songs, ROMs, covers, drawings, and saves. Files are only served through the API after a login check. Songs must support range requests or seeking breaks on iPhones.
 - **Updates:** the page checks for changes every few seconds while visible and stops when hidden. No WebSockets.
 - **Deploys:** Cloudflare builds from GitHub when `main` changes. Wrangler can't be relied on in Termux because its runtime has no Android build. Run it only with `npx` in Cloudflare's build, never as a project dependency. Don't use the Cloudflare Vite plugin, which has the same problem.
 - **Build rule: only `main` builds.** Work happens on branches, and pushing a branch builds nothing. Finished work is merged into `main` in one push, which makes one build. Back-end batches can wait on their branches and go to `main` together. On GitHub, `.github/workflows/check.yml` enforces this; don't change its triggers. On Cloudflare, set the production branch to `main` and turn off Preview Builds in both projects.
 - **Checks:** GitHub Actions runs `npm run check` (types, tests, build) only when `main` changes or when started by hand. It also fails if a ROM, save, song, or `.env` file is in the repo. `.gitignore` blocks them too.
-- **Progress file:** each repo has a `PROGRESS.md`. Every batch updates it with what exists, the tables, and known problems, so the next AI doesn't guess or rebuild.
+- **Progress file:** each repo has a `PROGRESS.md`. Every seam updates it with what exists, the tables, and known problems, so the next AI doesn't guess or rebuild.
 - **Back-end tests** run without Cloudflare tools: a small stand-in for D1 using Node's built-in `node:sqlite`, and an in-memory stand-in for R2, both in test folders only. The reviewer also runs each batch on Cloudflare's real local runtime.
 - **Pictures** are shrunk on the phone before uploading.
 
@@ -145,7 +145,7 @@ The server stores the seed, the moves, **and the current state**. Games resume f
 4. **`API.md` is the handoff.** Every back-end batch documents each route: who may call it, what goes in, what comes out, and its errors. Front-end builders work only from that.
 5. During front-end batches the back end is frozen. If a screen needs something missing, stop and make a separate back-end fix first.
 
-Each batch is finished and reviewed before the next one starts.
+Each batch is built as small **seams**, one per builder turn, using the loop in section 7. A batch is finished and verified before the next one starts.
 
 ### Back end
 
@@ -156,6 +156,20 @@ Each batch is finished and reviewed before the next one starts.
 | **3. Rooms and family** | Room settings, sticky notes, drawings, stickers, message board, reactions, chat, unread dots, coins, room items, "Something broke" notes | Private chats reach only their members, and coins come only from the server and never twice for one game |
 | **4. Family games** | Lobby, saved turns, computer players, and rules for Connect Four, Checkers, Uno-style, Battleship | Bots finish full games of all four, illegal moves are refused, hidden cards and ships never appear in another player's data |
 | **5. Music and journals** | Songs, playlists, favorites, family library, seeking, encrypted journals, backup and restore | Seeking works, another kid and the admin are both refused journals, a backup restores into an empty database and matches |
+
+### Back-end seams
+
+Suggested order. SULL may reorder or split seams inside a batch, but not add features. Seams marked **★** go to Claude right away. The rest wait for the end of the batch.
+
+| Batch | Seams |
+|---|---|
+| **1** | 1.1 Project setup, `npm run check`, blocked-file check, health route, test database · 1.2 Tables, first admin setup, PIN protection · **1.3★** PIN login, lockout, logout, switch person · 1.4 Admin controls |
+| **2** | **2.1★** File storage, upload limits, 8 GB stop · 2.2 Game library and who sees what · 2.3 Favorites and recently played · **2.4★** Saves and snapshots · 2.5 Game Room repo and the `/games/` link |
+| **3** | 3.1 Rooms and sticky notes · 3.2 Drawings and stickers · 3.3 Message board and reactions · **3.4★** Chat and unread dots · **3.5★** Coins and room items · 3.6 "Something broke" notes |
+| **4** | 4.1 Game engine, lobby, saved turns · 4.2 Connect Four and its bot · 4.3 Checkers and its bot · **4.4★** Uno-style and its bot · **4.5★** Battleship and its bot · 4.6 Coins for finished games |
+| **5** | 5.1 Songs and seeking · 5.2 Playlists, favorites, family library · **5.3★** Journals · **5.4★** Backup and restore |
+
+SULL splits the front-end batches into seams when the back end is done.
 
 **Back-end finish line:** put it online once and run every route against the real host. Fix what breaks before starting screens.
 
@@ -179,72 +193,134 @@ Every front-end batch must pass section 3.
 
 No hosting account is needed until the back-end finish line. Cloudflare is the recommended host and the code is written for it.
 
-## 7. Instructions to paste into a builder AI
+## 7. The build loop
+
+| Who | Job here | Gets | Never gets or does |
+|---|---|---|---|
+| **SULL** | Picks the pair and gives the next direction | The project card below, then only the builder's latest report | Files, ZIPs, this plan. Never builds |
+| **COACHEESE** (ChatGPT project) | Builds one seam per turn | This plan, SULL's direction, the current ZIP | Picks its own scope, or builds two seams |
+| **Termux** | Runs the checks | The seam ZIP | |
+| **Claude** | Outside verifier, scope keeper, fixer | ★ seams, and the whole batch at the end | Verifies code it built itself |
+| **Admin** | Carries work between them and has the final say | | |
+
+If Claude writes a fix, a different model or a fresh chat checks that fix.
+
+**When sources disagree:** the admin's latest word, then this plan, then the actual code and test results, then `API.md` and `PROGRESS.md`, then any AI's report.
+
+### One seam
+
+1. **SULL** gives GOGGLES, LENS, DISCREPANCY, INSTRUCTIONS, POSSIBLE IMPROVEMENTS, WATCH FOR.
+2. **COACHEESE** maps, builds, packages, and reports.
+3. **Termux** runs it (section 8). Paste the result to COACHEESE as the ASYNC_SIGNAL. Red means the same seam gets fixed, not a new one.
+4. **★ seam?** Claude checks it before moving on.
+5. The final report goes back to **SULL**.
+
+"Possible improvements" are not approved work. They go in a Parking Lot list in `PROGRESS.md` unless the admin says yes.
+
+### Gates
+
+| Gate | Passes when | Real check |
+|---|---|---|
+| Scope | One seam, nothing outside this plan | Claude compares the diff at batch end |
+| Size | About 40 KB or less of changes | Size of `DIFF.patch` |
+| Evidence | `npm run check` is green | **Termux output**, not the builder's word |
+| Back end only | No screens before Batch 6 | Claude at batch end |
+| Batch done | Every "Done when" is true | Claude runs it on Cloudflare's local runtime |
+| Go online | The admin says yes | The admin merges to `main` |
+
+### Closing a batch
+
+Ask COACHEESE these one at a time, and fix what they turn up:
+
+1. Does the backend actually do what it says it does?
+2. Where does the current implementation claim more capability than it actually delivers?
+3. What is the single most brittle assumption currently baked into the code?
+4. How can we prove the app does what it's supposed to?
+
+Before Batch 6 and at the end of each front-end batch, also ask: **Does the front end match the capabilities the backend provides?**
+
+Then send Claude the full current ZIP: **"Verify Batch 1 against PLAN.md."**
+
+### Project card for SULL
 
 ```
-You are building ONE batch of a family website. Read PLAN.md first and follow it.
-Batch to build: [NUMBER].
+GOAL: A private family website for one admin and three kids, ages 6 to 11,
+mostly on phones. Free to run. Easiest option for the kids wins.
+RULE: Back end completely first. Thin front end after. Never both.
+CURRENT BATCH: 1, Accounts.
+SEAMS IN ORDER: 1.1 project setup, checks, health route, test database.
+1.2 tables, first admin setup, PIN protection. 1.3 PIN login, lockout,
+logout, switch person. 1.4 admin controls.
+BATCH DONE WHEN: four accounts work, wrong PINs lock only that device,
+logins last, kids are refused on every admin route.
+LIMITS: One seam per direction. The builder has the full plan, so do not
+redesign the tools or add features. New ideas go under POSSIBLE IMPROVEMENTS.
+STATE: Nothing is built yet. Begin with seam 1.1.
+```
 
-Rules:
-- Follow the rule in section 6: back end first, thin front end after, never both.
-- Build only this batch. Don't add features, tools, or packages the plan doesn't call for.
-- Follow the technical decisions in section 4. For front-end batches, also follow the ease-of-use rules in section 3.
+### Project file for COACHEESE
+
+Add `PLAN.md` to the ChatGPT project as a file, and add this under the existing COACHEESE instructions:
+
+```
+PROJECT RULES (family website)
+- PLAN.md is the scope. SULL's direction picks the seam. If they conflict,
+  stop and tell me.
+- Follow section 4 of PLAN.md. Do not swap tools or add packages.
+- Back end only until Batch 6: no React, pages, or styling.
 - No real names, secrets, songs, or ROMs in any file.
-- Never delete or weaken an existing test. Add tests for the batch's "Done when".
-- Don't edit a database migration that already exists. Add a new one.
-- Give me complete files with their paths, never "rest stays the same".
-  If you can, put them in one zip with paths starting at the repo root.
-- End with: files changed, any Cloudflare settings I must make,
-  and what you did NOT test.
-
-- Update PROGRESS.md. For back-end batches, also update API.md.
-- For front-end batches, use only the routes in API.md. If one is missing, stop and tell me.
+- Never delete or weaken a test. Never edit an existing database migration.
 - Do not change .github/workflows/check.yml.
+- Update PROGRESS.md every seam, and API.md whenever a route changes.
+- Never say a test passed unless you ran it. Say NOT RUN instead.
 
-I'm attaching PLAN.md, PROGRESS.md, API.md, and the current code. If something is missing or unclear, ask before coding.
+ZIP CONTRACT
+- Complete changed files only, with paths starting at the repo root.
+- _package/DIFF.patch and _package/CHANGED_FILES.txt go in the same ZIP.
+- List any deleted files in CHANGED_FILES.txt as "DELETE: path".
+- If you can't make a real ZIP, say so. Do not pretend.
+
+REPORT: seam, map, changes, current state, evidence, deviations,
+open seams, ZIP name.
 ```
 
 ## 8. Termux routine
 
-**Once:**
+**Once** (no login needed):
 ```bash
-pkg update && pkg install git gh unzip
+pkg update && pkg install git nodejs-lts zip unzip
 termux-setup-storage
-gh auth login
-gh repo clone swanson420/My-babies-playplace-
+cd ~
+git clone https://github.com/swanson420/My-babies-playplace-.git
 cd My-babies-playplace-
 git config user.name "admin"
-git config user.email "YOUR_GITHUB_NOREPLY_EMAIL"
+git config user.email "admin@example.invalid"
+git switch -c batch-1
 ```
-The no-reply address is on GitHub under Settings > Emails. It keeps your real email out of public history.
 
-**Each batch** (example: Batch 1):
-
-1. Upload the builder AI's zip to the reviewer and ask: **"Review Batch 1 against PLAN.md."** Send any fix prompt back to the builder.
-2. Save the zip as `Download/batch1.zip` and put it on a branch. This builds nothing:
-
+**Each seam** (example: `seam-1.1.zip` in Downloads):
 ```bash
 cd ~/My-babies-playplace-
-git switch main && git pull
-git switch -c batch-1
-unzip -l ~/storage/downloads/batch1.zip
-unzip -o ~/storage/downloads/batch1.zip
-git add -A && git status
+unzip -o ~/storage/downloads/seam-1.1.zip
+cat _package/CHANGED_FILES.txt
+npm install
+npm run check
 ```
-3. Look at the list. Stop if you see a ROM, a song, or anything you don't recognize. Otherwise:
-
+Delete anything marked `DELETE:` with `git rm path`. If the check is green, keep the seam:
 ```bash
-git commit -m "Batch 1"
-git push -u origin batch-1
+git add -A && git status --short
+git commit -m "Seam 1.1"
 ```
-4. Start the next batch from the one that just passed, so nothing is missing:
+If the check is red, copy the output to COACHEESE and run the fixed ZIP the same way. To throw the seam away instead, first look at what would be removed with `git status --short` and `git clean -nd`, then run `git restore --staged --worktree . && git clean -fd`.
 
+**Make the current ZIP** for COACHEESE or Claude:
 ```bash
-git switch batch-1
-git switch -c batch-2
+git archive -o ~/storage/downloads/current.zip HEAD
 ```
-5. When it's time to go online, merge the latest passed batch. **This is the only push that builds:**
 
+**Next batch:** `git switch -c batch-2` from the batch that just passed.
+
+**Going online.** This needs a GitHub login (`pkg install gh`, then `gh auth login`). **This is the only push that builds:**
 ```bash
 git switch main && git pull
 git merge batch-5

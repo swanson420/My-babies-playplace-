@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.wrangler/
+_package/
+
+# Never in this repo: secrets, ROMs, saves, songs
+.env
+.env.*
+.dev.vars*
+*.sfc
+*.smc
+*.gba
+*.sav
+*.srm
+*.state
+*.mp3
+*.m4a

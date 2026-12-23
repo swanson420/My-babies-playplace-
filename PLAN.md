@@ -67,8 +67,8 @@ Builder AIs must follow these and must not swap tools.
 - **Files:** one private R2 bucket for songs, ROMs, covers, drawings, and saves. Files are only served through the API after a login check. Songs must support range requests or seeking breaks on iPhones.
 - **Updates:** the page checks for changes every few seconds while visible and stops when hidden. No WebSockets.
 - **Deploys:** Cloudflare builds from GitHub when `main` changes. Wrangler can't be relied on in Termux because its runtime has no Android build. Run it only with `npx` in Cloudflare's build, never as a project dependency. Don't use the Cloudflare Vite plugin, which has the same problem.
-- **Only `main` deploys.** Turn off Cloudflare preview builds. Otherwise an unreviewed branch could change the live database.
-- **Checks:** GitHub Actions runs `npm run check` (types, tests, build) on every push. It also fails if a ROM, save, song, or `.env` file is in the repo. `.gitignore` blocks them too.
+- **Only `main` deploys, once per batch.** Turn off Cloudflare preview builds. Otherwise an unreviewed branch could change the live database.
+- **Checks:** GitHub Actions runs `npm run check` (types, tests, build) only when `main` changes or when started by hand. It also fails if a ROM, save, song, or `.env` file is in the repo. `.gitignore` blocks them too.
 - **Progress file:** each repo has a `PROGRESS.md`. Every step updates it with what exists, the API routes, the tables, and known problems, so the next AI doesn't guess or rebuild.
 - **Pictures** are shrunk on the phone before uploading.
 
@@ -136,7 +136,18 @@ The server stores the seed, the moves, **and the current state**. Games resume f
 
 ## 6. Build steps
 
-One step is one AI chat and one branch. Finish and check it before starting the next.
+Work goes in **batches**. The builder AI does a batch's steps in order, the reviewer tests the whole batch, and it goes online once.
+
+| Batch | Steps | What it gives you |
+|---|---|---|
+| **1** | A1, A3, A4 | Hub with its look and working logins |
+| **2** | A2, B1 to B5 | The whole arcade |
+| **3** | C1 to C4 | Rooms, message board, admin page |
+| **4** | D1 to D4 | Family games |
+| **5** | E1 to E3 | Drawing, coins, chat |
+| **6** | F1 to F3 | Music, privacy step, journals |
+
+No hosting account is needed until Batch 1 passes review. Cloudflare is the recommended host and the code is written for it.
 
 ### Stage A: Foundations
 | Step | Build | Done when |
@@ -194,14 +205,14 @@ One step is one AI chat and one branch. Finish and check it before starting the 
 ## 7. Instructions to paste into a builder AI
 
 ```
-You are building ONE step of a family website. Read PLAN.md first and follow it.
-Step to build: [STEP ID]
+You are building ONE batch of a family website. Read PLAN.md first and follow it.
+Batch to build: [NUMBER]. Do its steps in order.
 
 Rules:
-- Build only this step. Don't add features, tools, or packages the plan doesn't call for.
+- Build only this batch. Don't add features, tools, or packages the plan doesn't call for.
 - Follow the ease-of-use rules in section 3 and technical decisions in section 4.
 - No real names, secrets, songs, or ROMs in any file.
-- Never delete or weaken an existing test. Add tests for this step's "Done when".
+- Never delete or weaken an existing test. Add tests for each step's "Done when".
 - Don't edit a database migration that already exists. Add a new one.
 - Give me complete files with their paths, never "rest stays the same".
   If you can, put them in one zip with paths starting at the repo root.
@@ -227,26 +238,23 @@ git config user.email "YOUR_GITHUB_NOREPLY_EMAIL"
 ```
 The no-reply address is on GitHub under Settings > Emails. It keeps your real email out of public history.
 
-**Each step** (example: A1, with the AI's files in `Download/a1.zip`):
+**Each batch** (example: Batch 1):
+
+1. Upload the builder AI's zip to the reviewer and ask: **"Review Batch 1 against PLAN.md."** Send any fix prompt back to the builder.
+2. When it passes, save the final zip as `Download/batch1.zip` and run:
+
 ```bash
 cd ~/My-babies-playplace-
 git switch main && git pull
-git switch -c step-a1
-unzip -l ~/storage/downloads/a1.zip
-unzip -o ~/storage/downloads/a1.zip
+unzip -l ~/storage/downloads/batch1.zip
+unzip -o ~/storage/downloads/batch1.zip
 git add -A && git status
-git commit -m "Step A1"
-git push -u origin step-a1
 ```
-Look at the `git status` list before committing. Stop if you see a ROM, song, or anything you don't recognize.
+3. Look at the list. Stop if you see a ROM, a song, or anything you don't recognize. Otherwise:
 
-Then ask the reviewer: **"Review step-a1 against PLAN.md."** The reviewer reads only what changed and replies with bugs, a fix prompt or commands, and a yes or no.
-
-**After a yes and green checks:**
 ```bash
-git switch main && git pull
-git merge step-a1
+git commit -m "Batch 1"
 git push
 ```
 
-**If the live site breaks:** in Cloudflare, open the Worker's Deployments and roll back to the last good one. Database changes don't roll back with it, so ask the reviewer first if the step added a migration.
+**If the live site breaks:** in Cloudflare, open the Worker's Deployments and roll back to the last good one. Database changes don't roll back with it, so ask the reviewer first if the batch added a migration.

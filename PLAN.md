@@ -67,7 +67,7 @@ Builder AIs must follow these and must not swap tools.
 - **Files:** one private R2 bucket for songs, ROMs, covers, drawings, and saves. Files are only served through the API after a login check. Songs must support range requests or seeking breaks on iPhones.
 - **Updates:** the page checks for changes every few seconds while visible and stops when hidden. No WebSockets.
 - **Deploys:** Cloudflare builds from GitHub when `main` changes. Wrangler can't be relied on in Termux because its runtime has no Android build. Run it only with `npx` in Cloudflare's build, never as a project dependency. Don't use the Cloudflare Vite plugin, which has the same problem.
-- **Only `main` deploys, once per batch.** Turn off Cloudflare preview builds. Otherwise an unreviewed branch could change the live database.
+- **Build rule: only `main` builds.** Work happens on branches, and pushing a branch builds nothing. A finished batch is merged into `main` in one push, which makes one build. On GitHub, `.github/workflows/check.yml` enforces this; don't change its triggers. On Cloudflare, set the production branch to `main` and turn off Preview Builds in both projects.
 - **Checks:** GitHub Actions runs `npm run check` (types, tests, build) only when `main` changes or when started by hand. It also fails if a ROM, save, song, or `.env` file is in the repo. `.gitignore` blocks them too.
 - **Progress file:** each repo has a `PROGRESS.md`. Every step updates it with what exists, the API routes, the tables, and known problems, so the next AI doesn't guess or rebuild.
 - **Pictures** are shrunk on the phone before uploading.
@@ -241,11 +241,12 @@ The no-reply address is on GitHub under Settings > Emails. It keeps your real em
 **Each batch** (example: Batch 1):
 
 1. Upload the builder AI's zip to the reviewer and ask: **"Review Batch 1 against PLAN.md."** Send any fix prompt back to the builder.
-2. When it passes, save the final zip as `Download/batch1.zip` and run:
+2. Save the zip as `Download/batch1.zip` and put it on a branch. This builds nothing:
 
 ```bash
 cd ~/My-babies-playplace-
 git switch main && git pull
+git switch -c batch-1
 unzip -l ~/storage/downloads/batch1.zip
 unzip -o ~/storage/downloads/batch1.zip
 git add -A && git status
@@ -254,6 +255,13 @@ git add -A && git status
 
 ```bash
 git commit -m "Batch 1"
+git push -u origin batch-1
+```
+4. Once the reviewer passes the branch, put it on `main`. **This is the only push that builds:**
+
+```bash
+git switch main && git pull
+git merge batch-1
 git push
 ```
 

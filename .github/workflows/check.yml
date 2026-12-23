@@ -1,0 +1,31 @@
+# BUILD RULE: only main builds. Pushing to any other branch runs nothing.
+# Don't add other branches or pull_request here.
+name: check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # lets the admin start it by hand
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        if: hashFiles('package.json') != ''
+        with:
+          node-version: 22
+      - name: Install and check
+        if: hashFiles('package.json') != ''
+        run: |
+          npm install
+          npm run check

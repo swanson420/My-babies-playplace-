@@ -62,7 +62,7 @@ Every front-end batch must pass these.
 Builder AIs must follow these and must not swap tools.
 
 - **Hosting:** Cloudflare Workers Free, one Worker per part, each serving its own pages and API. The Hub forwards `/games/*` to the Game Room. The Game Room Worker must be deployed before the Hub can link to it.
-- **Code:** TypeScript (strict) and Hono for the API. Tests use Node's built-in runner (`node --test`) on the `.ts` files directly, so imports include `.ts` and only erasable TypeScript syntax is allowed. No packages with native parts in the back end, so everything runs in Termux. React and Vite arrive with the front end in Batch 6.
+- **Code:** TypeScript (strict) and Hono for the API. Tests use Node's built-in runner (`node --test`) on the `.ts` files directly, so imports include `.ts` and only erasable TypeScript syntax is allowed. No packages with native parts in the back end, so everything runs in Termux. Pinned: `hono` 5.0.6, `typescript` 6.0.3 (not 7, which is a compiled program), `@types/node` 22.20.8, `@cloudflare/workers-types` 5.20261223.1. React and Vite arrive with the front end in Batch 6.
 - **Database:** one D1 database used by both parts. Only the Hub repo changes its tables.
 - **Files:** one private R2 bucket for songs, ROMs, covers, drawings, and saves. Files are only served through the API after a login check. Songs must support range requests or seeking breaks on iPhones.
 - **Updates:** the page checks for changes every few seconds while visible and stops when hidden. No WebSockets.
@@ -198,9 +198,10 @@ No hosting account is needed until the back-end finish line. Cloudflare is the r
 | Who | Job here | Gets | Never gets or does |
 |---|---|---|---|
 | **SULL** | Picks the pair and gives the next direction | The project card below, then only the builder's latest report | Files, ZIPs, this plan. Never builds |
-| **COACHEESE** (ChatGPT project) | Builds one seam per turn | This plan, SULL's direction, the current ZIP | Picks its own scope, or builds two seams |
+| **Gogglemeister** (Gemini) | Builds the foundation, seams 1.1 and 1.2, in one go | This plan, a defined goal, a supplied pair | Changes the pair or goes past the foundation |
+| **COACHEESE** (ChatGPT project) | Builds one seam per turn, starting at 1.3 | This plan, SULL's direction, the current ZIP | Picks its own scope, or builds two seams |
 | **Termux** | Runs the checks | The seam ZIP | |
-| **Claude** | Outside verifier, scope keeper, fixer | ★ seams, and the whole batch at the end | Verifies code it built itself |
+| **Claude** | Outside verifier, scope keeper, fixer | The foundation, ★ seams, and the whole batch at the end | Verifies code it built itself |
 | **Admin** | Carries work between them and has the final say | | |
 
 If Claude writes a fix, a different model or a fresh chat checks that fix.
@@ -243,6 +244,8 @@ Then send Claude the full current ZIP: **"Verify Batch 1 against PLAN.md."**
 
 ### Project card for SULL
 
+Start SULL after the foundation passes verification.
+
 ```
 GOAL: A private family website for one admin and three kids, ages 6 to 11,
 mostly on phones. Free to run. Easiest option for the kids wins.
@@ -255,7 +258,7 @@ BATCH DONE WHEN: four accounts work, wrong PINs lock only that device,
 logins last, kids are refused on every admin route.
 LIMITS: One seam per direction. The builder has the full plan, so do not
 redesign the tools or add features. New ideas go under POSSIBLE IMPROVEMENTS.
-STATE: Nothing is built yet. Begin with seam 1.1.
+STATE: The foundation (1.1 and 1.2) is built and verified. Begin with 1.3.
 ```
 
 ### Project file for COACHEESE

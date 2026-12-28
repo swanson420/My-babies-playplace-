@@ -29,3 +29,22 @@ it('each module keeps to its own folder', () => {
     }
   }
 });
+
+/** Build order. A module may only use the ones before it, so none can end up waiting on each other. */
+const ORDER = [
+  'accounts', 'files', 'switches', 'notices', 'broken', 'chat', 'coins', 'games', 'drawings',
+  'rooms', 'board', 'arcade', 'saves', 'music', 'journals', 'backup',
+];
+
+it('modules only use the ones built before them', () => {
+  for (const module of readdirSync('src', { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== 'shared')) {
+    const place = ORDER.indexOf(module.name);
+    assert.ok(place >= 0, `${module.name} is not in ORDER`);
+    for (const file of readdirSync(join('src', module.name), { recursive: true }) as string[]) {
+      if (!file.endsWith('.ts')) continue;
+      for (const [, used] of readFileSync(join('src', module.name, file), 'utf8').matchAll(/from\s*['"](?:\.\.\/)+(\w+)\//g)) {
+        if (ORDER.includes(used)) assert.ok(ORDER.indexOf(used) <= place, `${module.name} uses ${used}`);
+      }
+    }
+  }
+});

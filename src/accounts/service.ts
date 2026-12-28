@@ -228,6 +228,16 @@ export class AccountsService {
     return created;
   }
 
+  /** For putting a backup into a brand new site, where nobody can log in yet. */
+  async requireEmptySite(setupCode: unknown): Promise<void> {
+    if (!(await verifySecretCode(safeTrim(setupCode), this.setupCode))) {
+      throw new AppError(403, 'BAD_SETUP_CODE', MESSAGES.badSetupCode);
+    }
+    if (await this.isSetupDone()) {
+      throw new AppError(409, 'SETUP_DONE', MESSAGES.setupAlreadyDone);
+    }
+  }
+
   private async isSetupDone(): Promise<boolean> {
     const row = await this.db
       .prepare('SELECT id FROM setup_state WHERE id = 1')
@@ -472,7 +482,7 @@ export class AccountsService {
     const row = await this.db
       .prepare(
         `SELECT a.id, a.role, a.is_active, a.display_name, a.avatar, a.color,
-                a.last_seen_at, a.previous_seen_at, s.expires_at
+                a.last_seen_at, a.previous_seen_at, a.pin_reset_at, s.expires_at
          FROM sessions s
          INNER JOIN accounts a ON a.id = s.account_id
          WHERE s.token_hash = ? AND s.expires_at > ?`
@@ -487,6 +497,7 @@ export class AccountsService {
         color: string;
         last_seen_at: number | null;
         previous_seen_at: number | null;
+        pin_reset_at: number | null;
         expires_at: number;
       }>();
 
@@ -508,6 +519,7 @@ export class AccountsService {
       avatar: row.avatar,
       color: row.color,
       lastHereAt: lastHere(row, now),
+      pinResetAt: row.pin_reset_at,
     };
   }
 
@@ -710,9 +722,9 @@ export class AccountsService {
     await this.db.batch([
       this.db
         .prepare(
-          `UPDATE accounts SET pin_salt = ?, pin_hash = ?, pin_reset_notice = (role = 'kid'), auth_version = auth_version + 1, updated_at = ? WHERE id = ?`
+          `UPDATE accounts SET pin_salt = ?, pin_hash = ?, pin_reset_notice = (role = 'kid'), pin_reset_at = ?, auth_version = auth_version + 1, updated_at = ? WHERE id = ?`
         )
-        .bind(salt, pinHash, now, id),
+        .bind(salt, pinHash, now, now, id),
       this.db.prepare('DELETE FROM sessions WHERE account_id = ?').bind(id),
       this.db.prepare('DELETE FROM login_attempts WHERE account_id = ?').bind(id),
     ]);

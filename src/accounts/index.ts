@@ -7,7 +7,8 @@
  *
  * The first two stop the request with the right reply when the answer is no.
  */
-export { identify, requireAdmin, requireUser } from './identity.js';
+export { accountsBackup } from './backup.js';
+export { identify, requireAdmin, requireEmptySite, requireUser } from './identity.js';
 export type { Identity } from './identity.js';
 export { listPeople } from './people.js';
 export { handleAccountsRequest } from './router.js';

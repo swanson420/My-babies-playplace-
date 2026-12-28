@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   pin_hash TEXT NOT NULL,
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
   pin_reset_notice INTEGER NOT NULL DEFAULT 0 CHECK (pin_reset_notice IN (0, 1)),
+  pin_reset_at INTEGER,                    -- when the parent last gave them a new PIN
   auth_version INTEGER NOT NULL DEFAULT 1, -- goes up on every PIN change
   last_seen_at INTEGER,                    -- latest activity (updated at most every 10 minutes)
   previous_seen_at INTEGER,                -- when their visit before this one was

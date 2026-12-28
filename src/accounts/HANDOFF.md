@@ -39,6 +39,7 @@ export function handleGiftsRequest(request: Request, env: AccountsEnv): Promise<
 | `avatar` | Any short text. Fall back to a default if it isn't recognized. |
 | `color` | Same as `avatar` |
 | `lastHereAt` | When their last visit was, in milliseconds. `null` on the first visit. |
+| `pinResetAt` | When the parent last gave them a new PIN. `null` if never. Unlike the message at login, this stays. |
 
 ## Adding a module
 
@@ -65,6 +66,12 @@ When one tap changes two modules, both changes must happen or neither. A finishe
 - The module being asked offers a function that returns prepared statements and doesn't run them.
 - The module asking puts those in the same `env.DB.batch([...])` as its own.
 - R2 can't join a batch. Save the file first, then record it in the batch. When deleting, do the batch first, then remove the file.
+
+### Backing up
+
+Every module gives Backup a list called `<module>Backup`, made with `tableBackup` from `../shared/backup.js`. `accountsBackup` is the example to copy. A test fails if a table is missing from every list.
+
+`requireEmptySite(setupCode, env)` is only for Backup. It lets a backup go into a brand new site, where nobody can log in yet. The new site needs the same `PIN_SECRET`, or nobody's PIN will work.
 
 ## Settings
 

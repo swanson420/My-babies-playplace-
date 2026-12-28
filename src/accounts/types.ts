@@ -27,6 +27,8 @@ export interface WhoAmI {
   color: string;
   /** When their visit before this one was. Null on their first visit. */
   lastHereAt: number | null;
+  /** When the parent last gave them a new PIN. Null if never. */
+  pinResetAt: number | null;
 }
 
 export interface WelcomePayload {

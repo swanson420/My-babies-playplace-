@@ -15,3 +15,6 @@ _package/
 *.state
 *.mp3
 *.m4a
+
+# Made by npm run pack
+pack-*.md

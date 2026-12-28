@@ -19,13 +19,13 @@ npm test
 | 1 | Accounts | | Done, not red teamed yet |
 | 2 | Files | Accounts | Done, not red teamed yet |
 | 3 | Feature switches | Accounts | |
-| 4 | Notices | Accounts | |
+| 4 | Notices | Switches | |
 | 5 | Something broke | Notices | |
 | 6 | Chat | Notices | |
-| 7 | Coins and room items | Files, Notices | |
+| 7 | Coins and room items | Files | |
 | 8 | Family games | Coins, Notices | |
 | 9 | Drawings and stickers | Files | |
-| 10 | Rooms | Files, Coins | |
+| 10 | Rooms | Files, Coins, Notices, Drawings | |
 | 11 | Family board | Drawings, Files, Notices | |
 | 12 | Arcade library | Files | |
 | 13 | Arcade saves | Arcade library, Files | |
@@ -33,7 +33,7 @@ npm test
 | 15 | Journals | Accounts | |
 | 16 | Backup | Everything | |
 
-From #5 on, every module also needs the feature switches. Red teaming happens once every module is done.
+From #6 on, every module also needs the feature switches, except Backup. Each one has a spec in `specs/`. Red teaming happens once every module is done.
 
 ## Where things are
 
@@ -42,10 +42,15 @@ From #5 on, every module also needs the feature switches. Red teaming happens on
 - `migrations/`: database tables.
 - `test/`: tests. `npm test` finds them all.
 - `PLAN.md`: the original plan.
+- `specs/`: what to build next, one file for each module.
 - `PROJECT_CARD.md`: the facts to give any AI that builds a module.
 
 Later, after the screens: Synapse City, as its own separate project with a door to it from this site.
 
-To add a module, start with `src/accounts/HANDOFF.md`.
+## Building a module
+
+1. Run `npm run pack 03` with the module's number. It makes `pack-03.md`, with the card, the spec, and every file it needs. Give that one file to a fresh chat.
+2. Put its files in place, then run `npm run check` and `npm test`.
+3. Don't start the next one until both pass. Later modules are built on this one.
 
 This repo is public. No real names, PINs, passwords, keys, songs, or game files.

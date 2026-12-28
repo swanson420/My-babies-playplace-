@@ -69,6 +69,11 @@ export async function requireUser(request: Request, env: AccountsEnv): Promise<W
   return (await requireLogin(request, env)).who;
 }
 
+/** Stops the request unless the site has no people yet and the setup code is right. */
+export async function requireEmptySite(setupCode: unknown, env: AccountsEnv): Promise<void> {
+  await new AccountsService(env).requireEmptySite(setupCode);
+}
+
 export async function requireAdmin(request: Request, env: AccountsEnv): Promise<WhoAmI> {
   const who = await requireUser(request, env);
   if (who.role !== 'admin') {

@@ -1,0 +1,12 @@
+import type { SiteEnv } from '../../src/worker.js';
+import { createTestDb } from './d1-sqlite.js';
+
+/** Everything the whole site needs, for tests. A module that adds a setting adds it here too. */
+export async function createTestEnv(): Promise<SiteEnv> {
+  return {
+    DB: await createTestDb(),
+    PIN_SECRET: 'test-server-secret-value',
+    SETUP_CODE: 'one',
+    RECOVERY_CODE: 'two',
+  };
+}

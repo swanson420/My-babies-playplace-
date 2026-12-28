@@ -3,6 +3,8 @@
 A small, free, private-use website for one family: one admin (the parent) and three kids, roughly ages 6 to 11.
 **The easiest option for a kid on a phone wins every argument.**
 
+Build order and what is finished are in README.md. Where the two differ, README.md is newer.
+
 This repo is public for now. Never put real names, photos, PINs, passwords, keys, music, or ROMs in it. Use "Admin", "Kid 1", "Kid 2", "Kid 3". Real names are typed into the live site and stay in its database.
 
 ## 1. Two parts, one address

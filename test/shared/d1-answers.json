@@ -1,0 +1,182 @@
+{
+ "batch insert+select": [
+  {
+   "results": [],
+   "success": true,
+   "changes": 2
+  },
+  {
+   "results": [
+    {
+     "id": "a",
+     "n": 1
+    },
+    {
+     "id": "b",
+     "n": 2
+    }
+   ],
+   "success": true,
+   "changes": 0
+  },
+  {
+   "results": [
+    {
+     "id": "a",
+     "n": 9
+    }
+   ],
+   "success": true,
+   "changes": 1
+  },
+  {
+   "results": [],
+   "success": true,
+   "changes": 0
+  }
+ ],
+ "run on select": {
+  "results": [
+   {
+    "id": "a"
+   },
+   {
+    "id": "b"
+   }
+  ],
+  "success": true,
+  "changes": 0
+ },
+ "run returning": {
+  "results": [
+   {
+    "n": 3
+   }
+  ],
+  "success": true,
+  "changes": 1
+ },
+ "all on update": {
+  "results": [],
+  "success": true,
+  "changes": 1
+ },
+ "all returning": {
+  "results": [
+   {
+    "id": "a"
+   },
+   {
+    "id": "b"
+   }
+  ],
+  "success": true,
+  "changes": 2
+ },
+ "select changes": {
+  "results": [
+   {
+    "x": 1
+   }
+  ],
+  "success": true,
+  "changes": 0
+ },
+ "first none": null,
+ "first col": 4,
+ "first missing col": "THROWS D1_COLUMN_NOTFOUND: Column not found (nope)",
+ "first null col": null,
+ "bind undefined": "THROWS D1_TYPE_ERROR: Type 'undefined' not supported for value 'undefined'",
+ "bind boolean": {
+  "x": 1,
+  "y": "real"
+ },
+ "bind NaN": {
+  "x": null
+ },
+ "bind object": "THROWS D1_TYPE_ERROR: Type 'object' not supported for value '[object Object]'",
+ "bind bigint": "THROWS D1_TYPE_ERROR: Type 'bigint' not supported for value '5'",
+ "bind date": "THROWS D1_TYPE_ERROR: Type 'object' not supported for value (a date)",
+ "bind int type": {
+  "x": "real",
+  "y": "real"
+ },
+ "too few": "THROWS D1_ERROR: Wrong number of parameter bindings for SQL query.",
+ "too many": "THROWS D1_ERROR: Wrong number of parameter bindings for SQL query.",
+ "unbound": "THROWS D1_ERROR: Wrong number of parameter bindings for SQL query.",
+ "numbered": {
+  "x": "two",
+  "y": "one"
+ },
+ "numbered gap": {
+  "x": "two"
+ },
+ "reuse": [
+  {
+   "x": 1
+  },
+  {
+   "x": 2
+  }
+ ],
+ "blob": [
+  "array",
+  [
+   1,
+   2
+  ]
+ ],
+ "blob arraybuffer": {
+  "x": "0102"
+ },
+ "unique": "THROWS D1_ERROR: UNIQUE constraint failed: p.id: SQLITE_CONSTRAINT",
+ "fk": "THROWS D1_ERROR: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT",
+ "strict": "THROWS D1_ERROR: cannot store TEXT value in INTEGER column p.n: SQLITE_CONSTRAINT",
+ "rollback": {
+  "n": 0
+ },
+ "cascade changes": [
+  {
+   "results": [],
+   "success": true,
+   "changes": 3
+  },
+  {
+   "n": 0
+  }
+ ],
+ "empty batch": "THROWS D1_ERROR: No SQL statements detected.",
+ "syntax lazily": "ok",
+ "syntax": "THROWS D1_ERROR: near \"NOT\": syntax error: SQLITE_ERROR",
+ "dup cols": {
+  "x": 2
+ },
+ "exec": 2,
+ "exec one line": 1,
+ "exec multiline": "THROWS D1_EXEC_ERROR: Error in line 1: CREATE TABLE e5(: incomplete input: SQLITE_ERROR",
+ "json_each": {
+  "results": [
+   {
+    "value": "a"
+   },
+   {
+    "value": "b"
+   }
+  ],
+  "success": true,
+  "changes": 0
+ },
+ "row id": 77,
+ "100 values": {
+  "n": 1
+ },
+ "101 values": "THROWS D1_ERROR: too many SQL variables: SQLITE_ERROR",
+ "quoted ? and ;": {
+  "x": "?;",
+  "y": 1
+ },
+ "large number": {
+  "x": 1798473007036
+ },
+ "row proto": true
+}

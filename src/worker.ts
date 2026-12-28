@@ -1,0 +1,21 @@
+import { handleAccountsRequest } from './accounts/index.js';
+import type { AccountsEnv } from './accounts/index.js';
+import { json, serve } from './shared/http.js';
+
+/** Every setting the whole site needs. A module that needs its own adds it here: `A & B`. */
+export type SiteEnv = AccountsEnv;
+
+/** Each module gets one line here and owns every address under its name. */
+const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Response>> = {
+  accounts: handleAccountsRequest,
+};
+
+export default {
+  async fetch(request: Request, env: SiteEnv): Promise<Response> {
+    const name = new URL(request.url).pathname.split('/')[1];
+    if (Object.hasOwn(MODULES, name)) return MODULES[name](request, env);
+    return serve('worker', request, async () =>
+      json({ ok: false, code: 'NOT_FOUND', message: 'Not found.' }, 404)
+    );
+  },
+};

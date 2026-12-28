@@ -17,7 +17,7 @@ npm test
 | # | Module | Needs | Status |
 |---|---|---|---|
 | 1 | Accounts | | Done, not red teamed yet |
-| 2 | Files | Accounts | Being built |
+| 2 | Files | Accounts | Done, not red teamed yet |
 | 3 | Feature switches | Accounts | |
 | 4 | Notices | Accounts | |
 | 5 | Something broke | Notices | |
@@ -42,6 +42,9 @@ From #5 on, every module also needs the feature switches. Red teaming happens on
 - `migrations/`: database tables.
 - `test/`: tests. `npm test` finds them all.
 - `PLAN.md`: the original plan.
+- `PROJECT_CARD.md`: the facts to give any AI that builds a module.
+
+Later, after the screens: Synapse City, as its own separate project with a door to it from this site.
 
 To add a module, start with `src/accounts/HANDOFF.md`.
 

@@ -44,7 +44,7 @@ if (number === '16') {
   for (const d of readdirSync('src', { withFileTypes: true })) if (d.isDirectory() && d.name !== 'shared') files.push(`src/${d.name}/index.ts`);
 }
 
-const ask = `Build the one module in ${files[1]}, and nothing else. PROJECT_CARD.md has the facts. Give every file complete, with its path. That includes worker.ts and site.ts if they change.`;
+const ask = `Build the one module in ${files[1]}, and nothing else. PROJECT_CARD.md has the facts. Give every file complete, with its path. That includes worker.ts and site.ts if they change. Stop when the module is done.`;
 const body = [...new Set(files)].map((f) => `===== FILE: ${f} =====\n\n${readFileSync(f, 'utf8').trim()}\n`).join('\n\n');
 writeFileSync(`pack-${number}.md`, `${ask}\n\n\n${body}`);
 console.log(`Made pack-${number}.md (${Math.round((ask.length + body.length) / 1000)} KB)`);

@@ -20,7 +20,7 @@ npm test
 | 2 | Files | Accounts | Done, not red teamed yet |
 | 3 | Feature switches | Accounts | Done, not red teamed yet |
 | 4 | Notices | Switches | Done, not red teamed yet |
-| 5 | Something broke | Notices | |
+| 5 | Something broke | Notices | Done, not red teamed yet |
 | 6 | Chat | Notices | |
 | 7 | Coins and room items | Files | |
 | 8 | Family games | Coins, Notices | |

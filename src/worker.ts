@@ -6,10 +6,12 @@ import { handleSwitchesRequest } from './switches/index.js';
 import type { SwitchesEnv } from './switches/index.js';
 import { handleNoticesRequest } from './notices/index.js';
 import type { NoticesEnv } from './notices/index.js';
+import { handleBrokenRequest } from './broken/index.js';
+import type { BrokenEnv } from './broken/index.js';
 import { json, serve } from './shared/http.js';
 
 /** Every setting the whole site needs. A module that needs its own adds it here: `A & B`. */
-export type SiteEnv = AccountsEnv & FilesEnv & SwitchesEnv & NoticesEnv;
+export type SiteEnv = AccountsEnv & FilesEnv & SwitchesEnv & NoticesEnv & BrokenEnv;
 
 /** Each module gets one line here and owns every address under its name. */
 const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Response>> = {
@@ -17,6 +19,7 @@ const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Respon
   files: handleFilesRequest,
   switches: handleSwitchesRequest,
   notices: handleNoticesRequest,
+  broken: handleBrokenRequest,
 };
 
 export default {

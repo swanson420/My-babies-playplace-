@@ -9,6 +9,7 @@ export async function createTestEnv(): Promise<SiteEnv> {
   return {
     DB: await createTestDb(),
     PIN_SECRET: 'test-server-secret-value',
+    PRIVATE_SECRET: 'test-private-secret-value',
     SETUP_CODE: 'one',
     RECOVERY_CODE: 'two',
     FILES_BUCKET: createMemoryR2Bucket(),

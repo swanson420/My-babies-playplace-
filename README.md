@@ -28,9 +28,9 @@ npm test
 | 10 | Rooms | Files, Coins, Notices, Drawings | Done, not red teamed yet |
 | 11 | Family board | Drawings, Files, Notices | Done, not red teamed yet |
 | 12 | Arcade library | Files | Done, not red teamed yet |
-| 13 | Arcade saves | Arcade library, Files | |
-| 14 | Music | Files | |
-| 15 | Journals | Accounts | |
+| 13 | Arcade saves | Arcade library, Files | Done, not red teamed yet |
+| 14 | Music | Files | Done, not red teamed yet |
+| 15 | Journals | Accounts | Done, not red teamed yet |
 | 16 | Backup | Everything | |
 
 From #6 on, every module also needs the feature switches, except Backup. Each one has a spec in `specs/`. Red teaming happens once every module is done.

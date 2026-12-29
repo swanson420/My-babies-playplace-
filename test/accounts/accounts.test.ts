@@ -51,37 +51,44 @@ describe('Module 1: Accounts', () => {
     assert.ok(await service.whoami(second.token, 3_601_000));
   });
 
-  it('locks only that person on that device after 5 wrong tries for 5 minutes', async () => {
-    const env = await makeEnv();
-    const service = new AccountsService(env);
-    await service.setup(env.SETUP_CODE, DEFAULT_PEOPLE);
-
-    for (let i = 1; i <= 4; i++) {
+  it('never makes a phone they already use wait, however many wrong PINs anyone types', async () => {
+    const { service, kid } = await ready();
+    await kid('0042', 1000, 'own');
+    for (let i = 0; i < 30; i++) {
       await assert.rejects(
-        () => service.login({ accountId: 'kid1', pin: '9999', deviceId: 'phone-a' }, 1000),
-        (err: { body?: { triesLeft?: number } }) => err.body?.triesLeft === 5 - i
+        () => kid('9999', 2000, 'own'),
+        (err: any) => err.body?.code === 'WRONG_PIN' && err.body?.triesLeft === undefined
       );
     }
+    // Somebody else guessing on lots of new phones, too.
+    for (let i = 0; i < 30; i++) await assert.rejects(() => kid('9999', 2000, `new-${i}`));
+    await assert.rejects(() => kid('0042', 2000, 'another'), code('LOCKED'));
+    assert.ok((await kid('0042', 2000, 'own')).token);
+    // Logging out, or getting a new PIN, doesn't make it a new phone.
+    await service.logout([(await kid('0042', 2000, 'own')).token]);
+    await service.adminResetPin('kid1', '5555', 2000);
+    for (let i = 0; i < 30; i++) await assert.rejects(() => kid('0042', 2000, 'own'), code('WRONG_PIN'));
+    assert.ok((await kid('5555', 2000, 'own')).token);
+  });
 
-    // 5th wrong try locks
-    await assert.rejects(
-      () => service.login({ accountId: 'kid1', pin: '9999', deviceId: 'phone-a' }, 1000),
-      (err: { body?: { code?: string; lockedSecondsLeft?: number } }) =>
-        err.body?.code === 'LOCKED' && (err.body?.lockedSecondsLeft ?? 0) > 0
-    );
+  it('makes new phones wait after 10 wrong tries between them, longer each 10 after that', async () => {
+    const { service, kid } = await ready();
+    const left = (n: number) => (err: any) => err.body?.code === 'WRONG_PIN' && err.body?.triesLeft === n;
+    const wait = (s: number) => (err: any) => err.body?.code === 'LOCKED' && err.body?.lockedSecondsLeft === s;
+    let phone = 0;
+    const wrong = (now: number) => kid('9999', now, `new-${phone++}`);
 
-    // Other device and other kid are unaffected
-    const otherDevice = await service.login({ accountId: 'kid1', pin: '0042', deviceId: 'phone-b' }, 1000);
-    assert.ok(otherDevice.token);
-    const otherKid = await service.login({ accountId: 'kid2', pin: '1111', deviceId: 'phone-a' }, 1000);
-    assert.ok(otherKid.token);
+    for (let i = 9; i >= 1; i--) await assert.rejects(() => wrong(1000), left(i));
+    await assert.rejects(() => wrong(1000), wait(300));
+    await assert.rejects(() => kid('0042', 2000, 'x'), wait(299));
+    // The same phone is not a known phone for anyone else, and nobody else has to wait.
+    assert.ok((await service.login({ accountId: 'kid2', pin: '1111', deviceId: 'new-1' }, 2000)).token);
 
-    // After 5 minutes, right PIN works and clears wrong tries
-    const unlocked = await service.login(
-      { accountId: 'kid1', pin: '0042', deviceId: 'phone-a' },
-      1000 + 5 * 60 * 1000
-    );
-    assert.ok(unlocked.token);
+    const next = 1000 + 5 * MIN;
+    for (let i = 9; i >= 1; i--) await assert.rejects(() => wrong(next), left(i));
+    await assert.rejects(() => wrong(next), wait(3600));
+    assert.ok((await kid('0042', next + 60 * MIN, 'x')).token, 'the right PIN works once the wait is over');
+    await assert.rejects(() => wrong(next + 60 * MIN), left(9));
   });
 
   it('resets PIN, logs out everywhere, keeps data, and shows reset notice on next login', async () => {
@@ -405,38 +412,37 @@ describe('Module 1: Accounts', () => {
     assert.ok((await service.login({ accountId: 'kid1', pin: '0042', deviceId: 'a' })).token);
   });
 
-  it('counts wrong PINs sent at the same moment and locks after 5', async () => {
-    const env = await makeEnv();
-    const service = new AccountsService(env);
-    await service.setup(env.SETUP_CODE, DEFAULT_PEOPLE);
-    const runs = await Promise.allSettled(
-      Array.from({ length: 30 }, () =>
-        service.login({ accountId: 'kid1', pin: '9999', deviceId: 'a' }, 1000)
-      )
-    );
+  it('counts wrong PINs sent at the same moment', async () => {
+    const { kid } = await ready();
+    const runs = await Promise.allSettled(Array.from({ length: 30 }, (_, i) => kid('9999', 1000, `new-${i}`)));
     const codes = runs.map((r) => (r as PromiseRejectedResult).reason.body?.code);
-    assert.equal(codes.filter((c) => c === 'WRONG_PIN').length, 4);
-    assert.equal(codes.filter((c) => c === 'LOCKED').length, 26);
-    await assert.rejects(
-      () => service.login({ accountId: 'kid1', pin: '0042', deviceId: 'a' }, 2000),
-      code('LOCKED')
-    );
+    assert.equal(codes.filter((c) => c === 'WRONG_PIN').length, 9);
+    assert.equal(codes.filter((c) => c === 'LOCKED').length, 21);
+    await assert.rejects(() => kid('0042', 2000), code('LOCKED'));
   });
 
-  it('accepts the right PIN on the 5th try and starts fresh after a lock ends', async () => {
-    const env = await makeEnv();
-    const service = new AccountsService(env);
-    await service.setup(env.SETUP_CODE, DEFAULT_PEOPLE);
-    const wrong = (now: number) => service.login({ accountId: 'kid1', pin: '9999', deviceId: 'a' }, now);
-    const triesLeft = (n: number) => (err: { body?: { triesLeft?: number } }) => err.body?.triesLeft === n;
+  it('accepts the right PIN on the 10th try, and a known phone does not clear the count', async () => {
+    const { kid } = await ready();
+    for (let i = 0; i < 9; i++) await assert.rejects(() => kid('9999', 1000));
+    assert.ok((await kid('0042', 1000)).token);
+    for (let i = 0; i < 9; i++) await assert.rejects(() => kid('9999', 1000, 'new'));
+    assert.ok((await kid('0042', 1000)).token);
+    await assert.rejects(() => kid('9999', 1000, 'new'), code('LOCKED'));
+  });
 
-    for (let i = 0; i < 4; i++) await assert.rejects(() => wrong(1000));
-    assert.ok((await service.login({ accountId: 'kid1', pin: '0042', deviceId: 'a' }, 1000)).token);
-    await assert.rejects(() => wrong(1000), triesLeft(4));
+  it('holds 5 people and no more, even when they are added at once', async () => {
+    const { env, service } = await ready();
+    const add = (n: number) =>
+      service.adminAddKid({ displayName: `New ${n}`, avatar: 'owl', color: 'teal', pin: '4444' }, 5000);
+    const runs = await Promise.allSettled([1, 2, 3].map(add));
+    assert.equal(runs.filter((r) => r.status === 'fulfilled').length, 1);
+    await assert.rejects(() => add(9), code('SITE_FULL'));
+    assert.equal(await count(env, 'SELECT COUNT(*) AS n FROM accounts'), 5);
 
-    for (let i = 0; i < 4; i++) await assert.rejects(() => wrong(1000));
-    await assert.rejects(() => wrong(1000 + 5 * 60 * 1000 - 1), code('LOCKED'));
-    await assert.rejects(() => wrong(1000 + 5 * 60 * 1000), triesLeft(4));
+    const fresh = new AccountsService(await makeEnv());
+    const six = [...DEFAULT_PEOPLE, ...['a', 'b'].map((id) => ({ ...DEFAULT_PEOPLE[1], id }))];
+    await assert.rejects(() => fresh.setup('setup-once-123', six), code('SITE_FULL'));
+    assert.equal((await fresh.setup('setup-once-123', six.slice(0, 5))).length, 5);
   });
 
   it('never says saved or unlocked when nothing happened', async () => {
@@ -451,7 +457,6 @@ describe('Module 1: Accounts', () => {
     await assert.rejects(() => service.adminEditPerson('kid1', { displayName: ' ' }), code('INVALID_PROFILE'));
     await assert.rejects(() => service.adminEditPerson('nobody', { color: 'red' }), code('NOT_FOUND'));
     await assert.rejects(() => service.adminUnlock('nobody'), code('NOT_FOUND'));
-    await assert.rejects(() => service.adminUnlock('kid1', 5), code('MISSING_DEVICE'));
   });
 
   it('keeps both changes when a kid and the admin edit at once', async () => {
@@ -482,15 +487,12 @@ describe('Module 1: Accounts', () => {
     return { env, service, kid };
   }
 
-  it('forgets wrong tries after 15 quiet minutes, but not sooner', async () => {
+  it('forgets wrong tries after a quiet day, but not sooner', async () => {
     const { kid } = await ready();
+    const left = (n: number) => (err: any) => err.body?.triesLeft === n;
     for (let i = 0; i < 4; i++) await assert.rejects(() => kid('9999', 1000));
-    await assert.rejects(
-      () => kid('9999', 1000 + 15 * MIN),
-      (err: { body?: { triesLeft?: number } }) => err.body?.triesLeft === 4
-    );
-    for (let i = 0; i < 3; i++) await assert.rejects(() => kid('9999', 1000 + 16 * MIN));
-    await assert.rejects(() => kid('9999', 1000 + 30 * MIN), code('LOCKED'));
+    await assert.rejects(() => kid('9999', 1000 + DAY - 1), left(5));
+    await assert.rejects(() => kid('9999', 1000 + 2 * DAY), left(9));
   });
 
   it('keeps people logged in for as long as they keep using it', async () => {
@@ -603,12 +605,18 @@ describe('Module 1: Accounts', () => {
 
   it('a double-tapped add makes one person', async () => {
     const { service } = await ready();
+    await service.adminRemoveUnused('kid3'); // room for two
     const kid9 = { displayName: 'Kid 9', avatar: 'owl', color: 'teal', pin: '4444' };
     const [a, b] = await Promise.all([service.adminAddKid(kid9, 5000), service.adminAddKid(kid9, 5000)]);
     assert.equal(a.id, b.id);
     await assert.rejects(() => service.adminAddKid({ ...kid9, pin: '5555' }, 6000), code('JUST_ADDED'));
-    assert.notEqual((await service.adminAddKid({ ...kid9, avatar: 'fox' }, 6000)).id, a.id);
-    assert.notEqual((await service.adminAddKid(kid9, 5000 + 31_000)).id, a.id, 'later is on purpose');
+    const fox = await service.adminAddKid({ ...kid9, avatar: 'fox' }, 6000);
+    assert.notEqual(fox.id, a.id);
+    await service.adminRemoveUnused(fox.id);
+    const later = await service.adminAddKid(kid9, 5000 + 31_000);
+    assert.notEqual(later.id, a.id, 'later is on purpose');
+    await service.adminRemoveUnused(later.id);
+    await service.adminRemoveUnused(a.id);
     const withId = { ...kid9, id: 'kid10', color: 'pink' };
     assert.equal((await service.adminAddKid(withId, 7000)).id, 'kid10');
     assert.equal((await service.adminAddKid(withId, 7001)).id, 'kid10');
@@ -650,37 +658,12 @@ describe('Module 1: Accounts', () => {
     assert.equal((await service.whoami(again.token, 1000 + DAY + 2 * MIN))?.lastHereAt, 1000);
   });
 
-  it('unlocks every phone only for a truly empty request', async () => {
-    const { env, service } = await ready();
-    const now = Date.now();
-    const { token } = await service.login({ accountId: 'admin', pin: '1234', deviceId: 'p' }, now);
-    const lockBoth = async () => {
-      for (const deviceId of ['a', 'b'])
-        for (let i = 0; i < 5; i++)
-          await service.login({ accountId: 'kid1', pin: '9999', deviceId }, now).catch(() => {});
-    };
-    const locked = () => count(env, 'SELECT COUNT(*) AS n FROM login_attempts WHERE locked_until IS NOT NULL');
-    const unlock = async (body?: string) =>
-      (
-        await handleAccountsRequest(
-          new Request('https://example.test/accounts/admin/people/kid1/unlock', {
-            method: 'POST',
-            headers: { authorization: `Bearer ${token}` },
-            body,
-          }),
-          env
-        )
-      ).status;
-
-    await lockBoth();
-    for (const bad of ['{"deviceId":"a', 'null', '[]', '{"deviceID":"a"}', '{"deviceId":null}', '{"deviceId":""}'])
-      assert.equal(await unlock(bad), 400, bad);
-    assert.equal(await locked(), 2);
-    assert.equal(await unlock('{"deviceId":"a"}'), 200);
-    assert.equal(await locked(), 1);
-    await lockBoth();
-    assert.equal(await unlock(), 200);
-    assert.equal(await locked(), 0);
+  it('unlocking lets new phones try again right away', async () => {
+    const { service, kid } = await ready();
+    for (let i = 0; i < 10; i++) await assert.rejects(() => kid('9999', 1000));
+    await assert.rejects(() => kid('0042', 1000), code('LOCKED'));
+    await service.adminUnlock('kid1');
+    assert.ok((await kid('0042', 1000)).token);
   });
 
   it('refuses IDs that would not work in a web address', async () => {
@@ -714,19 +697,21 @@ describe('Module 1: Accounts', () => {
     assert.equal(back.pinWasReset, false);
   });
 
-  it('recovers with the recovery code or a new setup code, once each, and logs the parent out', async () => {
+  it('recovers with the recovery code only, once, and logs the parent out', async () => {
     const { env, service } = await ready();
     const old = await service.login({ accountId: 'admin', pin: '1234', deviceId: 'a' });
-    await assert.rejects(() => service.recoverAdminPin(env.SETUP_CODE, '4321'), code('CODE_ALREADY_USED'));
+    // A restored site hasn't used its setup code, so it must not work as a reset code there.
+    await env.DB.exec('DELETE FROM used_codes');
+    await assert.rejects(() => service.recoverAdminPin(env.SETUP_CODE, '4321'), code('BAD_RECOVERY_CODE'));
     await service.recoverAdminPin(env.RECOVERY_CODE!, '4321');
     assert.equal(await service.whoami(old.token), null);
+    await assert.rejects(() => service.recoverAdminPin(env.RECOVERY_CODE!, '6666'), code('CODE_ALREADY_USED'));
 
-    const later = new AccountsService({ ...env, SETUP_CODE: 'brand-new-code\n' });
-    await assert.rejects(() => later.recoverAdminPin(env.SETUP_CODE, '5555'), code('BAD_RECOVERY_CODE'));
+    const later = new AccountsService({ ...env, RECOVERY_CODE: 'brand-new-code\n' });
     await later.recoverAdminPin('brand-new-code', '5555');
-    await assert.rejects(() => later.recoverAdminPin('brand-new-code', '6666'), code('CODE_ALREADY_USED'));
-    await assert.rejects(() => later.recoverAdminPin(env.RECOVERY_CODE!, '6666'), code('CODE_ALREADY_USED'));
     assert.ok((await later.login({ accountId: 'admin', pin: '5555', deviceId: 'a' })).token);
+    const none = new AccountsService({ ...env, RECOVERY_CODE: undefined });
+    await assert.rejects(() => none.recoverAdminPin('', '6666'), code('BAD_RECOVERY_CODE'));
   });
 
   it('PIN recovery logs the parent out on every phone and always leaves them able to log in', async () => {

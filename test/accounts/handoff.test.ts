@@ -118,12 +118,11 @@ it('every error in the handoff really happens, and none are missing', async () =
   expectCode('INVALID_ID', await asParent('POST /accounts/admin/people', { ...newKid, id: '..' }));
   expectCode('INVALID_ROLES', await setupWith({ setupCode: 'one', people: [people[1]] }));
   expectCode('INVALID_ACTIVE', await asParent(`${kid1}/active`, { isActive: 'no' }));
-  expectCode('INVALID_UNLOCK', await asParent(`${kid1}/unlock`, { device: 'd' }));
   expectCode('MISSING_DEVICE', await loginAs('kid1', '0042', ''));
   expectCode('NOTHING_TO_CHANGE', await send('PATCH /accounts/me', {}, kid));
   expectCode('CANNOT_DISABLE_ADMIN', await asParent('POST /accounts/admin/people/admin/active', { isActive: false }));
   expectCode('NOT_LOGGED_IN', await send('GET /accounts/me'));
-  assert.equal(expectCode('WRONG_PIN', await loginAs('kid1', '9999')).triesLeft, 4);
+  assert.equal(expectCode('WRONG_PIN', await loginAs('kid1', '9999')).triesLeft, 9);
   expectCode('BAD_SETUP_CODE', await setupWith({ setupCode: 'nope', people }));
   expectCode('BAD_RECOVERY_CODE', await send('POST /accounts/recover', { recoveryCode: 'nope', newPin: '1111' }));
   expectCode('ADMIN_ONLY', await send('POST /accounts/admin/cleanup', undefined, kid));
@@ -133,9 +132,11 @@ it('every error in the handoff really happens, and none are missing', async () =
   expectCode('DUPLICATE_ID', await asParent('POST /accounts/admin/people', { ...newKid, id: 'kid1' }));
   await asParent('POST /accounts/admin/people', { ...newKid, id: undefined });
   expectCode('JUST_ADDED', await asParent('POST /accounts/admin/people', { ...newKid, id: undefined, pin: '2222' }));
+  await asParent('POST /accounts/admin/people', { ...newKid, id: 'x3', displayName: 'x3' });
+  expectCode('SITE_FULL', await asParent('POST /accounts/admin/people', { ...newKid, id: 'x4', displayName: 'x4' }));
   expectCode('PERSON_IN_USE', await asParent('DELETE /accounts/admin/people/kid1'));
   expectCode('TRY_AGAIN', await loginAs('kid1', '0042', 'f', midway));
-  for (let i = 0; i < 4; i++) await loginAs('kid2', '9999');
+  for (let i = 0; i < 9; i++) await loginAs('kid2', '9999');
   assert.ok(expectCode('LOCKED', await loginAs('kid2', '9999')).lockedSecondsLeft > 0);
   await asParent(`${kid1}/active`, { isActive: false });
   expectCode('ACCOUNT_OFF', await send('GET /accounts/me', undefined, kid));

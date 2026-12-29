@@ -230,7 +230,11 @@ async function handlePatch(request: Request, env: BrokenEnv, id: string): Promis
   await env.DB.batch(statements);
 
   const updated = await getReportById(env, id);
-  if (!updated) throw notFound();
+  if (!updated) {
+    // Deleted while this was saving. Take back the dot, since there's nothing left to open.
+    await env.DB.batch(planForgetNotice(env, fixedKey(id)).statements);
+    throw notFound();
+  }
   return json({ ok: true, report: toReport(updated) });
 }
 

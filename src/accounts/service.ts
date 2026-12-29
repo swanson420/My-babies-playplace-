@@ -20,9 +20,11 @@ import type {
   WhoAmI,
 } from './types.js';
 
-const MAX_FAILED_TRIES = 5;
-const LOCK_DURATION_MS = 5 * 60 * 1000; // 5 minutes
-const TRY_WINDOW_MS = 15 * 60 * 1000; // wrong tries are forgotten after 15 quiet minutes
+const MAX_ACCOUNTS = 5;
+const TRIES_BEFORE_WAIT = 10; // wrong PINs from new phones, all counted together
+const FIRST_WAIT_MS = 5 * 60 * 1000; // after the first 10
+const LATER_WAIT_MS = 60 * 60 * 1000; // after every 10 more
+const TRY_WINDOW_MS = 24 * 60 * 60 * 1000; // wrong tries are forgotten after a quiet day
 const SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000; // ends only after a full year of not being used
 const SESSION_RENEW_MS = 24 * 60 * 60 * 1000; // push the end date out at most once a day
 const SEEN_THROTTLE_MS = 10 * 60 * 1000; // save "last here" at most every 10 minutes
@@ -146,6 +148,9 @@ export class AccountsService {
     if (people.some((p) => p?.role !== 'admin' && p?.role !== 'kid')) {
       throw new AppError(400, 'INVALID_ROLES', 'Each person must be an admin or a kid.');
     }
+    if (people.length > MAX_ACCOUNTS) {
+      throw new AppError(409, 'SITE_FULL', MESSAGES.siteFull);
+    }
     const admins = people.filter((p) => p?.role === 'admin');
     if (admins.length !== 1) {
       throw new AppError(400, 'INVALID_ROLES', 'Setup needs 1 grown-up.');
@@ -247,13 +252,7 @@ export class AccountsService {
 
   async recoverAdminPin(recoveryCode: unknown, newPin: unknown, now = Date.now()): Promise<{ ok: true }> {
     const cleanCode = safeTrim(recoveryCode);
-    // Either code works, and each works once. The setup code was used up by setup,
-    // so in practice this is the recovery code or a newly set setup code.
-    const matches = await Promise.all([
-      verifySecretCode(cleanCode, this.recoveryCode),
-      verifySecretCode(cleanCode, this.setupCode),
-    ]);
-    if (!matches.includes(true)) {
+    if (!(await verifySecretCode(cleanCode, this.recoveryCode))) {
       throw new AppError(403, 'BAD_RECOVERY_CODE', MESSAGES.badRecoveryCode);
     }
     if (!isValidPin(newPin)) {
@@ -317,17 +316,18 @@ export class AccountsService {
     }
     const deviceId = safeTrim(input?.deviceId);
     if (!deviceId || deviceId.length > MAX_DEVICE_LEN) {
-      throw new AppError(400, 'MISSING_DEVICE', 'Device ID is missing.');
+      throw new AppError(400, 'MISSING_DEVICE', MESSAGES.badDevice);
     }
 
     const account = await this.db
       .prepare(
         `SELECT id, role, display_name, avatar, color, pin_salt, pin_hash, is_active, pin_reset_notice, auth_version,
-                last_seen_at, previous_seen_at
+                last_seen_at, previous_seen_at,
+                EXISTS (SELECT 1 FROM known_phones WHERE account_id = accounts.id AND device_id = ?) AS is_known_phone
          FROM accounts WHERE id = ?`
       )
-      .bind(accountId)
-      .first<AccountRow>();
+      .bind(deviceId, accountId)
+      .first<AccountRow & { is_known_phone: number }>();
 
     if (!account) {
       throw new AppError(404, 'NOT_FOUND', MESSAGES.notFound);
@@ -336,53 +336,15 @@ export class AccountsService {
       throw new AppError(403, 'ACCOUNT_OFF', MESSAGES.accountOff);
     }
 
-    // Claim a try in one atomic statement BEFORE checking the PIN, so tries sent
-    // at the same moment each count. No row back means the lock is still on.
-    const claim = await this.db
-      .prepare(
-        `INSERT INTO login_attempts (account_id, device_id, failed_count, locked_until, updated_at)
-         VALUES (?1, ?2, 1, NULL, ?3)
-         ON CONFLICT (account_id, device_id) DO UPDATE SET
-           failed_count = CASE
-             WHEN locked_until IS NOT NULL OR updated_at <= ?6 THEN 1
-             ELSE failed_count + 1
-           END,
-           locked_until = CASE
-             WHEN locked_until IS NULL AND updated_at > ?6 AND failed_count + 1 >= ?4 THEN ?5
-             ELSE NULL
-           END,
-           updated_at = ?3
-         WHERE locked_until IS NULL OR locked_until <= ?3
-         RETURNING failed_count`
-      )
-      .bind(account.id, deviceId, now, MAX_FAILED_TRIES, now + LOCK_DURATION_MS, now - TRY_WINDOW_MS)
-      .first<{ failed_count: number }>();
-
-    if (!claim) {
-      const lock = await this.db
-        .prepare('SELECT locked_until FROM login_attempts WHERE account_id = ? AND device_id = ?')
-        .bind(account.id, deviceId)
-        .first<{ locked_until: number | null }>();
-      const secondsLeft = Math.max(1, Math.ceil(((lock?.locked_until ?? now) - now) / 1000));
-      throw new AppError(429, 'LOCKED', MESSAGES.locked(secondsLeft), {
-        triesLeft: 0,
-        lockedSecondsLeft: secondsLeft,
-      });
-    }
+    // A phone they've logged in on before never waits, so nobody can lock a kid out of their own phone.
+    const isKnownPhone = account.is_known_phone === 1;
+    const tries = isKnownPhone ? null : await this.claimTry(account.id, now);
 
     const candidateHash = await hashPin(input.pin, account.pin_salt, this.pinSecret);
-    const match = timingSafeEqualHex(candidateHash, account.pin_hash);
-
-    if (!match) {
-      if (claim.failed_count >= MAX_FAILED_TRIES) {
-        const secondsLeft = Math.ceil(LOCK_DURATION_MS / 1000);
-        throw new AppError(429, 'LOCKED', MESSAGES.locked(secondsLeft), {
-          triesLeft: 0,
-          lockedSecondsLeft: secondsLeft,
-        });
-      }
-
-      const triesLeft = MAX_FAILED_TRIES - claim.failed_count;
+    if (!timingSafeEqualHex(candidateHash, account.pin_hash)) {
+      if (!tries) throw new AppError(401, 'WRONG_PIN', MESSAGES.wrongPin());
+      if (tries.locked_until !== null) throw this.waitError(tries.locked_until, now);
+      const triesLeft = TRIES_BEFORE_WAIT - (tries.failed_count % TRIES_BEFORE_WAIT);
       throw new AppError(401, 'WRONG_PIN', MESSAGES.wrongPin(triesLeft), { triesLeft });
     }
 
@@ -415,8 +377,16 @@ export class AccountsService {
         )
         .bind(account.id, deviceId, now - REPEAT_WINDOW_MS, replacesHashes, tokenHash, tokenHash),
       this.db
-        .prepare(`DELETE FROM login_attempts WHERE account_id = ? AND device_id = ? AND ${ifLoggedIn}`)
+        .prepare(`INSERT OR IGNORE INTO known_phones (account_id, device_id) SELECT ?, ? WHERE ${ifLoggedIn}`)
         .bind(account.id, deviceId, tokenHash),
+      // A phone that never waits leaves the count alone, or a kid logging in would hand a guesser more tries.
+      ...(isKnownPhone
+        ? []
+        : [
+            this.db
+              .prepare(`DELETE FROM login_attempts WHERE account_id = ? AND ${ifLoggedIn}`)
+              .bind(account.id, tokenHash),
+          ]),
       this.db
         .prepare(
           `UPDATE accounts SET
@@ -447,6 +417,48 @@ export class AccountsService {
       pinWasReset,
       message: pinWasReset ? MESSAGES.pinWasReset : MESSAGES.welcomeBack(pub.displayName),
     };
+  }
+
+  /**
+   * Counts a try from a new phone in one atomic statement BEFORE checking the PIN, so tries
+   * sent at the same moment each count. No row back means new phones still have to wait.
+   */
+  private async claimTry(
+    accountId: string,
+    now: number
+  ): Promise<{ failed_count: number; locked_until: number | null }> {
+    const claim = await this.db
+      .prepare(
+        `INSERT INTO login_attempts (account_id, failed_count, locked_until, updated_at)
+         VALUES (?1, 1, NULL, ?2)
+         ON CONFLICT (account_id) DO UPDATE SET
+           failed_count = CASE WHEN updated_at <= ?3 THEN 1 ELSE failed_count + 1 END,
+           locked_until = CASE
+             WHEN updated_at <= ?3 OR (failed_count + 1) % ?4 <> 0 THEN NULL
+             WHEN failed_count + 1 = ?4 THEN ?5
+             ELSE ?6
+           END,
+           updated_at = ?2
+         WHERE locked_until IS NULL OR locked_until <= ?2
+         RETURNING failed_count, locked_until`
+      )
+      .bind(accountId, now, now - TRY_WINDOW_MS, TRIES_BEFORE_WAIT, now + FIRST_WAIT_MS, now + LATER_WAIT_MS)
+      .first<{ failed_count: number; locked_until: number | null }>();
+    if (claim) return claim;
+
+    const lock = await this.db
+      .prepare('SELECT locked_until FROM login_attempts WHERE account_id = ?')
+      .bind(accountId)
+      .first<{ locked_until: number | null }>();
+    throw this.waitError(lock?.locked_until ?? now, now);
+  }
+
+  private waitError(until: number, now: number): AppError {
+    const secondsLeft = Math.max(1, Math.ceil((until - now) / 1000));
+    return new AppError(429, 'LOCKED', MESSAGES.locked(secondsLeft), {
+      triesLeft: 0,
+      lockedSecondsLeft: secondsLeft,
+    });
   }
 
   /** Ends every login the phone sent, not only the first one found. */
@@ -624,8 +636,8 @@ export class AccountsService {
     const salt = randomSaltHex();
     const pinHash = await hashPin(input.pin, salt, this.pinSecret);
 
-    // Checks for a double tap and adds the person in one statement, so two taps
-    // at the same moment can't both get through.
+    // Checks for a double tap and a free spot, and adds the person, in one statement,
+    // so two taps at the same moment can't both get through.
     const sameTap = `role = 'kid' AND display_name = ? AND avatar = ? AND color = ?
                      AND created_at > ? AND id = COALESCE(?, id)`;
     const tapKey = [displayName, avatar, color, now - REPEAT_WINDOW_MS, givenId];
@@ -639,9 +651,10 @@ export class AccountsService {
           )
           SELECT ?, 'kid', ?, ?, ?, ?, ?, 1, 0, ?, ?
           WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE ${sameTap})
+            AND (SELECT COUNT(*) FROM accounts) < ?
           RETURNING id`
         )
-        .bind(id, displayName, avatar, color, salt, pinHash, now, now, ...tapKey)
+        .bind(id, displayName, avatar, color, salt, pinHash, now, now, ...tapKey, MAX_ACCOUNTS)
         .first<{ id: string }>();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -662,7 +675,8 @@ export class AccountsService {
       )
       .bind(...tapKey)
       .first<AccountRow>();
-    if (!twin || !timingSafeEqualHex(await hashPin(input.pin, twin.pin_salt, this.pinSecret), twin.pin_hash)) {
+    if (!twin) throw new AppError(409, 'SITE_FULL', MESSAGES.siteFull);
+    if (!timingSafeEqualHex(await hashPin(input.pin, twin.pin_salt, this.pinSecret), twin.pin_hash)) {
       throw new AppError(409, 'JUST_ADDED', MESSAGES.justAdded);
     }
     return toPublicAccount(twin);
@@ -732,11 +746,8 @@ export class AccountsService {
     return { ok: true };
   }
 
-  async adminUnlock(id: string, deviceId?: unknown): Promise<{ ok: true }> {
-    const cleanDevice = safeTrim(deviceId);
-    if (deviceId !== undefined && (!cleanDevice || cleanDevice.length > MAX_DEVICE_LEN)) {
-      throw new AppError(400, 'MISSING_DEVICE', MESSAGES.badDevice);
-    }
+  /** Lets new phones try again right away. Phones they already use never wait. */
+  async adminUnlock(id: string): Promise<{ ok: true }> {
     const person = await this.db
       .prepare('SELECT id FROM accounts WHERE id = ?')
       .bind(id)
@@ -744,14 +755,7 @@ export class AccountsService {
     if (!person) {
       throw new AppError(404, 'NOT_FOUND', MESSAGES.notFound);
     }
-    if (cleanDevice) {
-      await this.db
-        .prepare('DELETE FROM login_attempts WHERE account_id = ? AND device_id = ?')
-        .bind(id, cleanDevice)
-        .run();
-    } else {
-      await this.db.prepare('DELETE FROM login_attempts WHERE account_id = ?').bind(id).run();
-    }
+    await this.db.prepare('DELETE FROM login_attempts WHERE account_id = ?').bind(id).run();
     return { ok: true };
   }
 
@@ -808,12 +812,8 @@ export class AccountsService {
     return [
       this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
       this.db
-        .prepare(
-          `DELETE FROM login_attempts
-           WHERE (locked_until IS NOT NULL AND locked_until <= ?)
-              OR (locked_until IS NULL AND updated_at <= ?)`
-        )
-        .bind(now, now - TRY_WINDOW_MS),
+        .prepare('DELETE FROM login_attempts WHERE updated_at <= ?')
+        .bind(now - TRY_WINDOW_MS),
     ];
   }
 }

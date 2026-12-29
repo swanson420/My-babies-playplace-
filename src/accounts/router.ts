@@ -12,16 +12,6 @@ import { MESSAGES } from './messages.js';
 import { AccountsService } from './service.js';
 import type { AccountsEnv, SetupPersonInput } from './types.js';
 
-/** Unlocking every phone takes a truly empty request, never a broken or misspelled one. */
-async function readUnlock(request: Request): Promise<{ deviceId?: unknown }> {
-  if (!(await request.clone().text()).trim()) return {};
-  const body = await readJson<{ deviceId?: unknown }>(request);
-  if (Object.keys(body).some((key) => key !== 'deviceId')) {
-    throw new AppError(400, 'INVALID_UNLOCK', MESSAGES.badUnlock);
-  }
-  return body;
-}
-
 export async function handleAccountsRequest(request: Request, env: AccountsEnv): Promise<Response> {
   return serve('accounts', request, async () => {
     const service = new AccountsService(env);
@@ -129,8 +119,7 @@ export async function handleAccountsRequest(request: Request, env: AccountsEnv):
     const unlockMatch = path.match(/^\/accounts\/admin\/people\/([^/]+)\/unlock$/);
     if (method === 'POST' && unlockMatch) {
       await requireAdmin(request, env);
-      const body = await readUnlock(request);
-      await service.adminUnlock(safeDecode(unlockMatch[1]), body.deviceId);
+      await service.adminUnlock(safeDecode(unlockMatch[1]));
       return json({ ok: true, message: MESSAGES.unlocked });
     }
 

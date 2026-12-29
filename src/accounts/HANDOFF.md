@@ -79,8 +79,8 @@ Every module gives Backup a list called `<module>Backup`, made with `tableBackup
 |---|---|---|
 | `DB` | Yes | The D1 database |
 | `PIN_SECRET` | Yes | Mixed into every PIN. Changing it makes every PIN stop working. |
-| `SETUP_CODE` | Yes | Used once for setup. Setting a new one lets the parent reset their PIN with it. |
-| `RECOVERY_CODE` | No | Another code that resets the parent's PIN, once |
+| `SETUP_CODE` | Yes | Used once, for setup or for putting a backup into a new site |
+| `RECOVERY_CODE` | No | Resets the parent's PIN, once. Set a new one after using it. |
 
 ## Routes
 
@@ -100,7 +100,7 @@ Bodies and replies are JSON. A `?` means optional.
 | `PATCH /accounts/admin/people/:id` | admin | `displayName?`, `avatar?`, `color?` | 200 | `ok`, `account`, `message` |
 | `DELETE /accounts/admin/people/:id` | admin | | 200 | `ok`, `message` |
 | `POST /accounts/admin/people/:id/reset-pin` | admin | `newPin` | 200 | `ok`, `message` |
-| `POST /accounts/admin/people/:id/unlock` | admin | `deviceId?` | 200 | `ok`, `message` |
+| `POST /accounts/admin/people/:id/unlock` | admin | | 200 | `ok`, `message` |
 | `POST /accounts/admin/people/:id/active` | admin | `isActive` | 200 | `ok`, `account`, `message` |
 | `POST /accounts/admin/cleanup` | admin | | 200 | `ok`, `sessionsDeleted`, `attemptsDeleted` |
 
@@ -116,12 +116,11 @@ Every error reply is `{ ok: false, code, message }`. The message is written for 
 | `INVALID_ID` | 400 | An ID can't be used in a web address |
 | `INVALID_ROLES` | 400 | Setup needs exactly one admin, and everyone else a kid |
 | `INVALID_ACTIVE` | 400 | `isActive` was not true or false |
-| `INVALID_UNLOCK` | 400 | Unlock was sent something other than `deviceId` |
 | `MISSING_DEVICE` | 400 | `deviceId` was blank or over 128 characters |
 | `NOTHING_TO_CHANGE` | 400 | An edit had nothing in it |
 | `CANNOT_DISABLE_ADMIN` | 400 | The parent can't be turned off |
 | `NOT_LOGGED_IN` | 401 | No working login was sent |
-| `WRONG_PIN` | 401 | Also sends `triesLeft` |
+| `WRONG_PIN` | 401 | On a new phone, also sends `triesLeft` |
 | `BAD_SETUP_CODE` | 403 | |
 | `BAD_RECOVERY_CODE` | 403 | |
 | `ACCOUNT_OFF` | 403 | The parent has turned this person off |
@@ -130,10 +129,11 @@ Every error reply is `{ ok: false, code, message }`. The message is written for 
 | `SETUP_DONE` | 409 | |
 | `CODE_ALREADY_USED` | 409 | |
 | `DUPLICATE_ID` | 409 | |
+| `SITE_FULL` | 409 | There are already 5 people |
 | `JUST_ADDED` | 409 | The same person was added seconds ago with a different PIN |
 | `PERSON_IN_USE` | 409 | This person can only be turned off |
 | `TRY_AGAIN` | 409 | The account changed during login. Ask for the PIN again. |
-| `LOCKED` | 429 | Also sends `lockedSecondsLeft` |
+| `LOCKED` | 429 | Only on a new phone. Also sends `lockedSecondsLeft` |
 | `SERVER_ERROR` | 500 | Something broke. It is in the server log. |
 
 ## How it behaves
@@ -141,10 +141,11 @@ Every error reply is `{ ok: false, code, message }`. The message is written for 
 - **Logging in:** the reply has a `token`, and also sets a cookie. Either one works. If both are sent and both are good, the token wins.
 - **Staying logged in:** a login ends only after a year of not being used.
 - **One login per person per phone.** A new one replaces the old one, except a double tap within 30 seconds, where both work.
-- **`deviceId`** must be random, made once per phone, and kept there.
-- **Wrong PINs:** 5 wrong tries lock that person on that phone for 5 minutes. Tries are forgotten after 15 quiet minutes.
+- **`deviceId`** must be random (`crypto.randomUUID()`), made once per phone, and kept there. Never show it or send it anywhere else, because a phone someone has used before gets unlimited tries.
+- **Wrong PINs:** a phone that person has logged in on before never has to wait. New phones share one count per person: 10 wrong tries make new phones wait 5 minutes, and every 10 after that, an hour. Tries are forgotten after a quiet day, or when that person logs in on a new phone.
 - **Turning a kid off** locks them out right away and shows them as paused. Turning them back on needs no new login.
 - **Resetting a PIN** logs that person out on every phone. Use this for a lost phone.
-- **Unlocking** with an empty body unlocks every phone.
+- **Unlocking** lets new phones try again right away.
 - **"Last here"** starts a new visit after 30 minutes away.
+- **5 people at most**, counting anyone turned off.
 - **Adding the same kid twice** within 30 seconds makes one person.

@@ -8,7 +8,7 @@ import { createTestEnv } from './shared/site.js';
 
 /** Tables left out of backups on purpose. */
 const LEFT_OUT = [
-  'setup_state', 'used_codes', 'sessions', 'login_attempts', // logins start fresh
+  'setup_state', 'used_codes', 'sessions', 'login_attempts', 'known_phones', // logins start fresh
   'files', 'r2_deletes', // Files has its own backup, because its bytes are in R2
 ];
 

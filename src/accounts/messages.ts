@@ -1,9 +1,9 @@
 export const MESSAGES = {
   invalidPinFormat: 'Pick 4 numbers, like 0042.',
-  wrongPin: (triesLeft: number) =>
-    triesLeft === 1
-      ? 'Oops! Wrong PIN. 1 try left.'
-      : `Oops! Wrong PIN. ${triesLeft} tries left.`,
+  wrongPin: (triesLeft?: number) => {
+    if (triesLeft === undefined) return 'Oops! Wrong PIN. Try again.';
+    return triesLeft === 1 ? 'Oops! Wrong PIN. 1 try left.' : `Oops! Wrong PIN. ${triesLeft} tries left.`;
+  },
   locked: (secondsLeft: number) => {
     const mins = Math.max(1, Math.ceil(secondsLeft / 60));
     return mins === 1
@@ -26,10 +26,10 @@ export const MESSAGES = {
   badAvatar: 'That picture will not work. Try a different one.',
   badColor: 'That color will not work. Try a different one.',
   badNewId: 'That ID will not work. Use only letters, numbers, - and _.',
-  badUnlock: 'Say which phone to unlock, or send nothing to unlock them all.',
   duplicateId: 'That person ID is already used.',
   badDevice: 'Device ID is missing.',
   tryAgain: 'Something just changed. Please put in your PIN again.',
+  siteFull: 'This site already has all 5 people.',
   justAdded: 'You just added that person.',
   personInUse: 'That person can only be turned off, not removed.',
   removed: 'Removed!',

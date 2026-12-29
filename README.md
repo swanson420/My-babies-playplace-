@@ -18,7 +18,7 @@ npm test
 |---|---|---|---|
 | 1 | Accounts | | Done, not red teamed yet |
 | 2 | Files | Accounts | Done, not red teamed yet |
-| 3 | Feature switches | Accounts | |
+| 3 | Feature switches | Accounts | Done, not red teamed yet |
 | 4 | Notices | Switches | |
 | 5 | Something broke | Notices | |
 | 6 | Chat | Notices | |

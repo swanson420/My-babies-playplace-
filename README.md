@@ -21,7 +21,7 @@ npm test
 | 3 | Feature switches | Accounts | Done, not red teamed yet |
 | 4 | Notices | Switches | Done, not red teamed yet |
 | 5 | Something broke | Notices | Done, not red teamed yet |
-| 6 | Chat | Notices | |
+| 6 | Chat | Notices | Done, not red teamed yet |
 | 7 | Coins and room items | Files | |
 | 8 | Family games | Coins, Notices | |
 | 9 | Drawings and stickers | Files | |

@@ -25,7 +25,7 @@ npm test
 | 7 | Coins and room items | Files | Done, not red teamed yet |
 | 8 | Family games | Coins, Notices | |
 | 9 | Drawings and stickers | Files | Done, not red teamed yet |
-| 10 | Rooms | Files, Coins, Notices, Drawings | |
+| 10 | Rooms | Files, Coins, Notices, Drawings | Done, not red teamed yet |
 | 11 | Family board | Drawings, Files, Notices | |
 | 12 | Arcade library | Files | |
 | 13 | Arcade saves | Arcade library, Files | |

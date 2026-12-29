@@ -156,15 +156,17 @@ export function planDeleteFile(env: FilesEnv, fileId: string): FileBatchPlan {
 export async function commitRestoredFile(
   env: FilesEnv,
   fileId: string,
+  r2Key: string,
   createdAt: number,
   committedAt: number
 ): Promise<boolean> {
+  // The r2Key check is for a slow first try that finishes after a second one took over.
   const result = await env.DB.prepare(
     `UPDATE files
      SET status = 'committed', created_at = ?, committed_at = ?
-     WHERE id = ? AND status = 'pending'`
+     WHERE id = ? AND r2_key = ? AND status = 'pending'`
   )
-    .bind(createdAt, committedAt, fileId)
+    .bind(createdAt, committedAt, fileId, r2Key)
     .run();
   return (result.meta.changes ?? 0) > 0;
 }

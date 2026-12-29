@@ -28,6 +28,8 @@ import { handleMusicRequest } from './music/index.js';
 import type { MusicEnv } from './music/index.js';
 import { handleJournalsRequest } from './journals/index.js';
 import type { JournalsEnv } from './journals/index.js';
+import { handleBackupRequest } from './backup/index.js';
+import type { BackupEnv } from './backup/index.js';
 import { json, serve } from './shared/http.js';
 
 /** Every setting the whole site needs. A module that needs its own adds it here: `A & B`. */
@@ -45,7 +47,8 @@ export type SiteEnv = AccountsEnv &
   ArcadeEnv &
   SavesEnv &
   MusicEnv &
-  JournalsEnv;
+  JournalsEnv &
+  BackupEnv;
 
 /** Each module gets one line here and owns every address under its name. */
 const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Response>> = {
@@ -64,6 +67,7 @@ const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Respon
   saves: handleSavesRequest,
   music: handleMusicRequest,
   journals: handleJournalsRequest,
+  backup: handleBackupRequest,
 };
 
 export default {

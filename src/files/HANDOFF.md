@@ -69,7 +69,7 @@ If that last line fails, the file is still gone for everyone, and cleanup remove
 
 **Back up and restore.** `listFilesForBackup(env, cursor, limit)` gives up to 100 at a time, starting with `null`. Keep going until `nextCursor` is `null`. Get the bytes with `getFileResponse`.
 
-To put one back, call `restoreFile(env, record, bytes)` with the same record. It keeps its ID and dates. Restore accounts first, then files, then everything that links to files. A file that's still there gives `FILE_ALREADY_THERE`, which is safe to skip.
+To put one back, call `restoreFile(env, record, bytes)` with the same record. It keeps its ID and dates. Restore accounts first, then files, then everything that links to files. A file that's still there gives `FILE_ALREADY_THERE`, which is safe to skip. One that got cut off halfway doesn't count, and goes in again.
 
 ## Settings
 

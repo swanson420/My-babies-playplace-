@@ -135,7 +135,8 @@ export async function uploadPendingFile(
 /**
  * Puts back one file from listFilesForBackup, with its original ID and dates.
  * It always gets a new place in R2, so an old delete still waiting to happen can't remove it.
- * Until all the bytes are in, it is `pending`, so a restore that stops halfway cleans itself up.
+ * Until all the bytes are in, it is `pending`, so a restore that stops halfway cleans itself up
+ * and can be tried again.
  */
 export async function restoreFile(
   env: FilesEnv,
@@ -143,18 +144,22 @@ export async function restoreFile(
   body: FileBody
 ): Promise<FileRecord> {
   requireValidLength(record.sizeBytes, FILE_RULES[record.kind].maxBytes);
-  if (await getFileById(env, record.id)) {
+  const there = await getFileById(env, record.id);
+  if (there?.status === 'committed') {
     throw new AppError(409, 'FILE_ALREADY_THERE', 'That file is already here.');
   }
 
   const { first, rest } = await peekStart(openBody(body));
   await tidyUp(env);
 
+  // An earlier try that got cut off isn't the file, so it goes and this one starts over.
+  if (there) await env.DB.batch(planDeleteFile(env, record.id).statements);
+
   const r2Key = buildR2Key(record.kind, generateFileId());
   await storePending(env, { ...record, r2Key, createdAt: Date.now() }, first, rest);
 
   const committedAt = record.committedAt ?? record.createdAt;
-  if (!(await commitRestoredFile(env, record.id, record.createdAt, committedAt))) {
+  if (!(await commitRestoredFile(env, record.id, r2Key, record.createdAt, committedAt))) {
     throw new AppError(502, 'UPLOAD_FAILED', 'That did not finish uploading. Please try again.');
   }
   return { ...record, r2Key, status: 'committed', committedAt };

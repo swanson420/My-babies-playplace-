@@ -31,7 +31,7 @@ npm test
 | 13 | Arcade saves | Arcade library, Files | Done, not red teamed yet |
 | 14 | Music | Files | Done, not red teamed yet |
 | 15 | Journals | Accounts | Done, not red teamed yet |
-| 16 | Backup | Everything | |
+| 16 | Backup | Everything | Done, not red teamed yet |
 
 From #6 on, every module also needs the feature switches, except Backup. Each one has a spec in `specs/`. Red teaming happens once every module is done.
 

@@ -41,7 +41,7 @@ if (/^08[bcd]$/.test(number)) {
 if (number === '15' || number === '16') files.push('src/shared/seal.ts');
 if (number === '16') {
   files.push('src/files/HANDOFF.md', 'src/files/types.ts');
-  for (const d of readdirSync('src', { withFileTypes: true })) if (d.isDirectory() && d.name !== 'shared') files.push(`src/${d.name}/index.ts`);
+  for (const d of readdirSync('src', { withFileTypes: true })) if (d.isDirectory() && d.name !== 'shared') files.push(`src/${d.name}/HANDOFF.md`, `src/${d.name}/index.ts`);
 }
 
 const ask = `Build the one module in ${files[1]}, and nothing else. PROJECT_CARD.md has the facts. Give every file complete, with its path. That includes worker.ts and site.ts if they change. Stop when the module is done.`;

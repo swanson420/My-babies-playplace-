@@ -47,7 +47,7 @@ Errors: `UNKNOWN_PART` 404, `INVALID_BACKUP` 400, plus what Files and Accounts g
 
 ## Watch out
 
-- Read 100 rows at a time, and 25 for private parts, because sealing takes time.
+- Read and put back 20 rows at a time. The free database allows about 50 queries in one request, and putting a page back can take two for every row. More than 20 rows in one request is `INVALID_BACKUP`.
 - Restoring anything twice has to be safe, so a restore that stops can start again. A file that's already there (`FILE_ALREADY_THERE`) counts as done.
 - Put a page back in one batch. If that fails on a constraint, do that page one row at a time, and list the ones that didn't fit in `skipped`. One lost row shouldn't stop everything.
 - Only use column names from the part itself, never from the backup file. `planRestore` already does this.

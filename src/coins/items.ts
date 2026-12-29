@@ -44,7 +44,7 @@ export interface ItemsEnv extends FilesEnv, TimeZoneEnv {}
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 const DECIMAL_INT_PATTERN = /^\d+$/;
-const INVISIBLE_OR_CONTROL_PATTERN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
+const INVISIBLE_OR_CONTROL_PATTERN = /[\u0000-\u001F\u007F-\u009F\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
 
 function toOwnedItemView(row: ItemRow): OwnedItemView {
   return {

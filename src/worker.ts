@@ -12,6 +12,8 @@ import { handleChatRequest } from './chat/index.js';
 import type { ChatEnv } from './chat/index.js';
 import { handleCoinsRequest } from './coins/index.js';
 import type { CoinsEnv } from './coins/index.js';
+import { handleGamesRequest } from './games/index.js';
+import type { GamesEnv } from './games/index.js';
 import { handleDrawingsRequest } from './drawings/index.js';
 import type { DrawingsEnv } from './drawings/index.js';
 import { handleRoomsRequest } from './rooms/index.js';
@@ -36,6 +38,7 @@ export type SiteEnv = AccountsEnv &
   BrokenEnv &
   ChatEnv &
   CoinsEnv &
+  GamesEnv &
   DrawingsEnv &
   RoomsEnv &
   BoardEnv &
@@ -53,6 +56,7 @@ const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Respon
   broken: handleBrokenRequest,
   chat: handleChatRequest,
   coins: handleCoinsRequest,
+  games: handleGamesRequest,
   drawings: handleDrawingsRequest,
   rooms: handleRoomsRequest,
   board: handleBoardRequest,

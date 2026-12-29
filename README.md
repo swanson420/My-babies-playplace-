@@ -22,7 +22,7 @@ npm test
 | 4 | Notices | Switches | Done, not red teamed yet |
 | 5 | Something broke | Notices | Done, not red teamed yet |
 | 6 | Chat | Notices | Done, not red teamed yet |
-| 7 | Coins and room items | Files | |
+| 7 | Coins and room items | Files | Done, not red teamed yet |
 | 8 | Family games | Coins, Notices | |
 | 9 | Drawings and stickers | Files | |
 | 10 | Rooms | Files, Coins, Notices, Drawings | |

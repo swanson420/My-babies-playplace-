@@ -12,5 +12,6 @@ export async function createTestEnv(): Promise<SiteEnv> {
     SETUP_CODE: 'one',
     RECOVERY_CODE: 'two',
     FILES_BUCKET: createMemoryR2Bucket(),
+    FAMILY_TIME_ZONE: 'UTC',
   };
 }

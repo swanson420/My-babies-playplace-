@@ -10,10 +10,18 @@ import { handleBrokenRequest } from './broken/index.js';
 import type { BrokenEnv } from './broken/index.js';
 import { handleChatRequest } from './chat/index.js';
 import type { ChatEnv } from './chat/index.js';
+import { handleCoinsRequest } from './coins/index.js';
+import type { CoinsEnv } from './coins/index.js';
 import { json, serve } from './shared/http.js';
 
 /** Every setting the whole site needs. A module that needs its own adds it here: `A & B`. */
-export type SiteEnv = AccountsEnv & FilesEnv & SwitchesEnv & NoticesEnv & BrokenEnv & ChatEnv;
+export type SiteEnv = AccountsEnv &
+  FilesEnv &
+  SwitchesEnv &
+  NoticesEnv &
+  BrokenEnv &
+  ChatEnv &
+  CoinsEnv;
 
 /** Each module gets one line here and owns every address under its name. */
 const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Response>> = {
@@ -23,6 +31,7 @@ const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Respon
   notices: handleNoticesRequest,
   broken: handleBrokenRequest,
   chat: handleChatRequest,
+  coins: handleCoinsRequest,
 };
 
 export default {

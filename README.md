@@ -23,7 +23,7 @@ npm test
 | 5 | Something broke | Notices | Done, not red teamed yet |
 | 6 | Chat | Notices | Done, not red teamed yet |
 | 7 | Coins and room items | Files | Done, not red teamed yet |
-| 8 | Family games | Coins, Notices | Engine and Connect Four done. Three games to go |
+| 8 | Family games | Coins, Notices | Engine, Connect Four, and Battleship done. Checkers and Color Cards to go |
 | 9 | Drawings and stickers | Files | Done, not red teamed yet |
 | 10 | Rooms | Files, Coins, Notices, Drawings | Done, not red teamed yet |
 | 11 | Family board | Drawings, Files, Notices | Done, not red teamed yet |

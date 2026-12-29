@@ -18,6 +18,8 @@ import { handleRoomsRequest } from './rooms/index.js';
 import type { RoomsEnv } from './rooms/index.js';
 import { handleBoardRequest } from './board/index.js';
 import type { BoardEnv } from './board/index.js';
+import { handleArcadeRequest } from './arcade/index.js';
+import type { ArcadeEnv } from './arcade/index.js';
 import { json, serve } from './shared/http.js';
 
 /** Every setting the whole site needs. A module that needs its own adds it here: `A & B`. */
@@ -30,7 +32,8 @@ export type SiteEnv = AccountsEnv &
   CoinsEnv &
   DrawingsEnv &
   RoomsEnv &
-  BoardEnv;
+  BoardEnv &
+  ArcadeEnv;
 
 /** Each module gets one line here and owns every address under its name. */
 const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Response>> = {
@@ -44,6 +47,7 @@ const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Respon
   drawings: handleDrawingsRequest,
   rooms: handleRoomsRequest,
   board: handleBoardRequest,
+  arcade: handleArcadeRequest,
 };
 
 export default {

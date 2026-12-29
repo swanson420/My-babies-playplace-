@@ -4,16 +4,19 @@ import { handleFilesRequest } from './files/index.js';
 import type { FilesEnv } from './files/index.js';
 import { handleSwitchesRequest } from './switches/index.js';
 import type { SwitchesEnv } from './switches/index.js';
+import { handleNoticesRequest } from './notices/index.js';
+import type { NoticesEnv } from './notices/index.js';
 import { json, serve } from './shared/http.js';
 
 /** Every setting the whole site needs. A module that needs its own adds it here: `A & B`. */
-export type SiteEnv = AccountsEnv & FilesEnv & SwitchesEnv;
+export type SiteEnv = AccountsEnv & FilesEnv & SwitchesEnv & NoticesEnv;
 
 /** Each module gets one line here and owns every address under its name. */
 const MODULES: Record<string, (request: Request, env: SiteEnv) => Promise<Response>> = {
   accounts: handleAccountsRequest,
   files: handleFilesRequest,
   switches: handleSwitchesRequest,
+  notices: handleNoticesRequest,
 };
 
 export default {

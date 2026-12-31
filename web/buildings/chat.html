@@ -1,0 +1,1655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Building test — Chat</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; overflow-x:hidden; }
+  body { display:flex; flex-direction:column; padding-top:env(safe-area-inset-top, 0px); padding-bottom:env(safe-area-inset-bottom, 0px); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; flex-shrink:0; }
+  #bar #title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:18px; }
+  #place { flex:1; min-height:0; width:100%; max-width:520px; margin:0 auto; display:flex; flex-direction:column; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back" type="button">⬅️ Back</button><b id="title"></b><button id="test-toggle" type="button" aria-label="Test controls" style="font-size:14px;padding:8px 10px;">🧪 Test</button></div>
+<div id="test-panel" hidden style="max-width:520px;width:100%;margin:0 auto;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px;background:#090d1a;border-bottom:1px solid rgba(255,255,255,.16);"></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    empty: false,
+    lots: false,
+    featureOff: false,
+    cannotChat: false,
+    answers: {},
+    state: null,
+  };
+
+  function makePretendState() {
+    const now = Date.now();
+    const baseMsgs = [
+      { id: "m1", chatId: "family", senderId: "admin", text: "Welcome to the family phone booth! Who wants pizza tonight?", createdAt: now - 3600000, rev: 1, reactions: { kid2: "👍" } },
+      { id: "m2", chatId: "family", senderId: "kid2", text: "Me! 🍕", createdAt: now - 3000000, rev: 2, reactions: {} },
+      { id: "m3", chatId: "family", senderId: "kid3", text: "Line 1\nLine 2\nCheck literal HTML: <b>hi</b>", createdAt: now - 1800000, rev: 3, reactions: { admin: "😂" } },
+      { id: "dm_kid1_kid2_1", chatId: "dm_kid1_kid2", senderId: "kid2", text: "Psst, secret treehouse meeting at 5?", createdAt: now - 900000, rev: 1, reactions: {} },
+      { id: "dm_kid2_kid3_1", chatId: "dm_kid2_kid3", senderId: "kid3", text: "Kids-only secret chat (admin must NOT see this)", createdAt: now - 600000, rev: 1, reactions: {} },
+      { id: "dm_kid1_paused_1", chatId: "dm_kid1_paused", senderId: "paused_with_chat", text: "See you after camp!", createdAt: now - 86400000 * 3, rev: 1, reactions: {} },
+      { id: "dm_admin_kid1_1", chatId: "dm_admin_kid1", senderId: "admin", text: "Great job cleaning your room today.", createdAt: now - 500000, rev: 1, reactions: {} },
+    ];
+    const chats = [
+      { id: "family", with: null, members: ["admin", "kid1", "kid2", "kid3"] },
+      { id: "dm_kid1_kid2", with: "kid2", members: ["kid1", "kid2"] },
+      { id: "dm_kid2_kid3", with: "kid3", members: ["kid2", "kid3"] },
+      { id: "dm_kid1_paused", with: "paused_with_chat", members: ["kid1", "paused_with_chat"] },
+      { id: "dm_admin_kid1", with: "kid1", members: ["admin", "kid1"] },
+    ];
+    const revByChat = { family: 3, dm_kid1_kid2: 1, dm_kid2_kid3: 1, dm_kid1_paused: 1, dm_admin_kid1: 1 };
+    const notices = {
+      kid1: [{ key: "chat:family", kind: "chat" }, { key: "chat:dm_kid1_kid2", kind: "chat" }],
+      admin: [{ key: "chat:family", kind: "chat" }],
+    };
+    const hiddenByUser = {};
+    const replyTimers = [];
+    return { messages: baseMsgs, chats, revByChat, notices, hiddenByUser, replyTimers };
+  }
+
+  pretend.state = makePretendState();
+
+  function pretendClearReplies() {
+    if (!pretend.state) return;
+    pretend.state.replyTimers.forEach((t) => clearTimeout(t));
+    pretend.state.replyTimers = [];
+  }
+
+  function pretendIsHidden(userId, msgId) {
+    return Boolean(pretend.state.hiddenByUser[userId]?.has(msgId));
+  }
+
+  function pretendLotsMessages(chatId) {
+    const now = Date.now() - 8000000;
+    const out = [];
+    for (let i = 1; i <= 75; i++) {
+      const sender = i % 3 === 0 ? "admin" : i % 3 === 1 ? "kid2" : "kid1";
+      let text = "Message #" + i + " in the glowing booth!";
+      if (i === 73) text = "SuperLongWordWithNoSpacesAtAll: https://example.com/very/long/path/with/lots/of/segments/and/query?alpha=1234567890&beta=abcdefghijklmnopqrstuvwxyz";
+      if (i === 74) text = "Literal HTML check:\n<b>hi</b> <script>alert(1)<\/script>";
+      if (i === 75) text = "Newest message #75 — tap Load older above to test history! 🚀";
+      out.push({ id: "lot_" + chatId + "_" + i, chatId, senderId: sender, text, createdAt: now + i * 60000, rev: i, reactions: {} });
+    }
+    return out;
+  }
+
+  function pretendAllForChat(chatId, meId) {
+    const base = pretend.lots
+      ? [...pretendLotsMessages(chatId), ...pretend.state.messages.filter((m) => m.chatId === chatId && m.rev > 75)]
+      : pretend.state.messages.filter((m) => m.chatId === chatId);
+    return base.filter((m) => !pretendIsHidden(meId, m.id));
+  }
+
+  function pretendVisibleChats(meId) {
+    if (pretend.empty) return [{ id: "family", with: null, lastMessage: null }];
+    return pretend.state.chats
+      .filter((c) => c.id === "family" || c.members.includes(meId))
+      .map((c) => {
+        const other = c.id === "family" ? null : c.members.find((m) => m !== meId);
+        const list = pretendAllForChat(c.id, meId);
+        const lastMessage = list.length ? list[list.length - 1] : null;
+        return { id: c.id, with: other, lastMessage };
+      });
+  }
+
+  function pretendNextRev(chatId) {
+    const r = (pretend.state.revByChat[chatId] ?? 0) + 1;
+    pretend.state.revByChat[chatId] = r;
+    return r;
+  }
+
+  function pretendAddNotice(userId, chatId) {
+    const list = pretend.state.notices[userId] ?? (pretend.state.notices[userId] = []);
+    const key = "chat:" + chatId;
+    if (!list.some((n) => n.key === key)) list.push({ key, kind: "chat" });
+  }
+
+  const street = {
+    me: { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" },
+    people: [
+      { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue", isActive: true },
+      { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green", isActive: true },
+      { id: "kid2", role: "kid", displayName: "Kid 2 With A Very Long Display Name", avatar: "cat", color: "purple", isActive: true },
+      { id: "kid3", role: "kid", displayName: "Kid 3", avatar: "star", color: "orange", isActive: true },
+      { id: "paused_with_chat", role: "kid", displayName: "Sam (Camp)", avatar: "owl", color: "teal", isActive: false },
+      { id: "paused_no_chat", role: "kid", displayName: "Pat (Away)", avatar: "bear", color: "yellow", isActive: false },
+    ],
+    features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    start: null,
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 1400 : 180));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      if (pretend.featureOff || !this.features.chat) {
+        return { status: 403, body: { ok: false, code: "FEATURE_OFF", message: "Chat is closed right now." } };
+      }
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Nothing pretend for " + method + " " + path } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) { return pretend.links?.[path] ?? "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80'><rect width='80' height='80' fill='teal'/></svg>"; },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id_" + Math.random().toString(36).slice(2) + Date.now().toString(36); },
+    face(name) { return { fox:"🦊", owl:"🦉", panda:"🐼", lion:"🦁", dragon:"🐲", unicorn:"🦄", rocket:"🚀", star:"⭐", cat:"🐱", bear:"🐻", frog:"🐸" }[name] ?? "🏠"; },
+    keep(name, value) {
+      const key = (this.me?.id ?? "nobody") + ":" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem((this.me?.id ?? "nobody") + ":" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave(why) {
+      backs.length = 0;
+      PLACE.close();
+      document.getElementById("place").textContent = why === "closed" ? "That's closed right now" : "(back on the street)";
+    },
+    meChanged(account) { Object.assign(this.me, account); const p = this.people.find((x) => x.id === account.id); if (p) Object.assign(p, account); },
+  };
+
+  // Pretend endpoints shaped exactly like the spec
+  pretend.answers["GET /chat"] = () => ({
+    status: 200,
+    body: { ok: true, chats: pretendVisibleChats(street.me.id) },
+  });
+
+  pretend.answers["GET /notices"] = () => ({
+    status: 200,
+    body: { ok: true, notices: pretend.empty ? [] : (pretend.state.notices[street.me.id] ?? []) },
+  });
+
+  pretend.answers["POST /chat/with/:person"] = (body, path) => {
+    const personId = decodeURIComponent(path.split("/")[3].split("?")[0]);
+    const person = street.people.find((p) => p.id === personId);
+    if (!person || person.isActive === false || pretend.cannotChat) {
+      return { status: 409, body: { ok: false, code: "CANNOT_CHAT", message: "That person can't chat right now." } };
+    }
+    let chat = pretend.state.chats.find((c) => c.id !== "family" && c.members.includes(street.me.id) && c.members.includes(personId));
+    if (!chat) {
+      const sorted = [street.me.id, personId].sort();
+      chat = { id: "dm_" + sorted[0] + "_" + sorted[1], with: personId, members: sorted };
+      pretend.state.chats.push(chat);
+      pretend.state.revByChat[chat.id] = 0;
+    }
+    const list = pretendAllForChat(chat.id, street.me.id);
+    return {
+      status: 200,
+      body: { ok: true, chat: { id: chat.id, with: personId, lastMessage: list[list.length - 1] ?? null } },
+    };
+  };
+
+  pretend.answers["GET /chat/:id/messages"] = (body, path) => {
+    const parts = path.split("?");
+    const chatId = decodeURIComponent(parts[0].split("/")[2]);
+    const params = new URLSearchParams(parts[1] || "");
+    const after = params.has("after") ? Number(params.get("after")) : null;
+    const beforeId = params.get("before");
+    const chat = pretend.state.chats.find((c) => c.id === chatId);
+    if (!chat || (chatId !== "family" && !chat.members.includes(street.me.id))) {
+      return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Chat not found." } };
+    }
+    if (pretend.empty) return { status: 200, body: { ok: true, messages: [], rev: 0 } };
+    const all = pretendAllForChat(chatId, street.me.id);
+    const rev = pretend.lots
+      ? Math.max(75, pretend.state.revByChat[chatId] ?? 0)
+      : (pretend.state.revByChat[chatId] ?? 0);
+    let messages;
+    if (beforeId) {
+      const idx = all.findIndex((m) => m.id === beforeId);
+      messages = idx > 0 ? all.slice(Math.max(0, idx - 50), idx) : [];
+    } else if (after !== null) {
+      messages = all.filter((m) => m.rev > after);
+    } else {
+      messages = all.slice(-50);
+    }
+    return { status: 200, body: { ok: true, messages, rev } };
+  };
+
+  pretend.answers["POST /chat/:id/messages"] = (body, path) => {
+    const chatId = decodeURIComponent(path.split("/")[2]);
+    const chat = pretend.state.chats.find((c) => c.id === chatId);
+    if (!chat || (chatId !== "family" && !chat.members.includes(street.me.id))) {
+      return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Chat not found." } };
+    }
+    if (chatId !== "family") {
+      const otherId = chat.members.find((m) => m !== street.me.id);
+      const other = street.people.find((p) => p.id === otherId);
+      if (!other || other.isActive === false || pretend.cannotChat) {
+        return { status: 409, body: { ok: false, code: "CANNOT_CHAT", message: "They can't chat right now. You can still read old messages." } };
+      }
+    }
+    const text = typeof body?.text === "string" ? body.text : "";
+    if (!text.trim() || [...text].length > 1000) {
+      return { status: 400, body: { ok: false, code: "INVALID_MESSAGE", message: "Write between 1 and 1,000 characters." } };
+    }
+    const existing = pretend.state.messages.find((m) => m.id === body.id);
+    if (existing) return { status: 200, body: { ok: true, message: existing } };
+    const rev = pretendNextRev(chatId);
+    const msg = {
+      id: body.id || street.newId(),
+      chatId,
+      senderId: street.me.id,
+      text,
+      createdAt: Date.now(),
+      rev: pretend.lots ? Math.max(76, rev) : rev,
+      reactions: {},
+    };
+    if (pretend.lots && pretend.state.revByChat[chatId] < msg.rev) pretend.state.revByChat[chatId] = msg.rev;
+    pretend.state.messages.push(msg);
+
+    const replier = chatId === "family"
+      ? (street.me.id === "kid2" ? "kid3" : "kid2")
+      : chat.members.find((m) => m !== street.me.id);
+    if (replier) {
+      const t = setTimeout(() => {
+        if (pretend.offline || pretend.featureOff) return;
+        const rRev = pretendNextRev(chatId);
+        const reply = {
+          id: "auto_" + street.newId(),
+          chatId,
+          senderId: replier,
+          text: ["👍", "❤️", "😂", "😮", "😢", "🎉"].includes(text)
+            ? text + " right back!"
+            : "Got it: \"" + [...text].slice(0, 40).join("") + "\"",
+          createdAt: Date.now(),
+          rev: pretend.lots ? Math.max(77, rRev) : rRev,
+          reactions: {},
+        };
+        if (pretend.lots && pretend.state.revByChat[chatId] < reply.rev) pretend.state.revByChat[chatId] = reply.rev;
+        pretend.state.messages.push(reply);
+        pretendAddNotice(street.me.id, chatId);
+      }, 4200);
+      pretend.state.replyTimers.push(t);
+    }
+    return { status: 200, body: { ok: true, message: msg } };
+  };
+
+  pretend.answers["PUT /chat/:id/messages/:messageId/reaction"] = (body, path) => {
+    const parts = path.split("?")[0].split("/");
+    const chatId = decodeURIComponent(parts[2]);
+    const messageId = decodeURIComponent(parts[4]);
+    let msg = pretend.state.messages.find((m) => m.id === messageId && m.chatId === chatId);
+    if (!msg && pretend.lots) {
+      const lot = pretendLotsMessages(chatId).find((m) => m.id === messageId);
+      if (lot) { msg = lot; pretend.state.messages.push(msg); }
+    }
+    if (!msg) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Message not found." } };
+    if (!msg.reactions) msg.reactions = {};
+    if (body?.emoji === null || body?.emoji === undefined) {
+      delete msg.reactions[street.me.id];
+    } else {
+      msg.reactions[street.me.id] = body.emoji;
+    }
+    msg.rev = pretendNextRev(chatId);
+    if (pretend.lots && msg.rev < 76) { msg.rev = 76; pretend.state.revByChat[chatId] = 76; }
+    return { status: 200, body: { ok: true, message: msg } };
+  };
+
+  pretend.answers["DELETE /chat/:id/messages/:messageId"] = (body, path) => {
+    const parts = path.split("?")[0].split("/");
+    const messageId = decodeURIComponent(parts[4]);
+    const set = pretend.state.hiddenByUser[street.me.id] ?? (pretend.state.hiddenByUser[street.me.id] = new Set());
+    set.add(messageId);
+    return { status: 200, body: { ok: true } };
+  };
+
+  pretend.answers["POST /chat/:id/read"] = (body, path) => {
+    const chatId = decodeURIComponent(path.split("/")[2]);
+    const list = pretend.state.notices[street.me.id] ?? [];
+    pretend.state.notices[street.me.id] = list.filter((n) => n.key !== "chat:" + chatId);
+    return { status: 200, body: { ok: true } };
+  };
+
+  function renderTestPanel() {
+    const panel = document.getElementById("test-panel");
+    panel.innerHTML = "";
+    const toggles = [
+      { key: "offline", label: "No internet" },
+      { key: "slow", label: "Slow internet" },
+      { key: "empty", label: "Nothing yet" },
+      { key: "lots", label: "Lots (75 msgs)" },
+      { key: "featureOff", label: "Feature off" },
+      { key: "cannotChat", label: "CANNOT_CHAT" },
+    ];
+    toggles.forEach((t) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = (pretend[t.key] ? "● " : "○ ") + t.label;
+      b.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;" + (pretend[t.key] ? "border-color:#f87171;color:#f87171;" : "");
+      b.onclick = () => {
+        pretend[t.key] = !pretend[t.key];
+        if (t.key === "featureOff") street.features.chat = !pretend.featureOff;
+        renderTestPanel();
+      };
+      panel.appendChild(b);
+    });
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.textContent = "Switch: " + (street.me.id === "kid1" ? "Admin" : "Kid 1");
+    sw.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;border-color:#38bdf8;";
+    sw.onclick = () => {
+      pretendClearReplies();
+      backs.length = 0;
+      PLACE.close();
+      street.me = street.me.id === "kid1"
+        ? { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue" }
+        : { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" };
+      street.title(PLACE.title);
+      PLACE.open(document.getElementById("place"), street);
+      renderTestPanel();
+    };
+    panel.appendChild(sw);
+
+    const reopen = document.createElement("button");
+    reopen.type = "button";
+    reopen.textContent = "Reopen";
+    reopen.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;border-color:#facc15;";
+    reopen.onclick = () => {
+      pretendClearReplies();
+      backs.length = 0;
+      PLACE.close();
+      street.title(PLACE.title);
+      PLACE.open(document.getElementById("place"), street);
+    };
+    panel.appendChild(reopen);
+  }
+
+  document.getElementById("test-toggle").onclick = () => {
+    const p = document.getElementById("test-panel");
+    p.hidden = !p.hidden;
+    if (!p.hidden) renderTestPanel();
+  };
+
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+  const PLACE = {
+    id: "chat",
+    title: "Chat",
+    _state: null,
+
+    open(box, street) {
+      this.close();
+
+      const COLOR_MAP = {
+        blue:   { wall: "#2563eb", roof: "#1e3a8a", neon: "#38bdf8", pale: "#dbeafe" },
+        green:  { wall: "#16a34a", roof: "#14532d", neon: "#4ade80", pale: "#dcfce7" },
+        purple: { wall: "#7c3aed", roof: "#4c1d95", neon: "#c084fc", pale: "#f3e8ff" },
+        orange: { wall: "#ea580c", roof: "#7c2d12", neon: "#fb923c", pale: "#ffedd5" },
+        pink:   { wall: "#db2777", roof: "#831843", neon: "#f472b6", pale: "#fce7f3" },
+        red:    { wall: "#dc2626", roof: "#7f1d1d", neon: "#f87171", pale: "#fee2e2" },
+        teal:   { wall: "#0d9488", roof: "#134e4a", neon: "#2dd4bf", pale: "#ccfbf1" },
+        yellow: { wall: "#ca8a04", roof: "#713f12", neon: "#facc15", pale: "#fef9c3" },
+      };
+      const EMOJI_ROW = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
+      const MAX_CHARS = 1000;
+      const POLL_MS = 4000;
+
+      const state = {
+        alive: true,
+        box,
+        street,
+        root: null,
+        screen: "list",
+        chats: [],
+        notices: new Set(),
+        activeChat: null,
+        messages: [],
+        rev: 0,
+        hasOlder: false,
+        loadingOlder: false,
+        pollTimer: null,
+        polling: false,
+        openingPersonId: null,
+        sendingBusy: false,
+        listNotice: null,
+        inputError: null,
+        newMsgWaiting: false,
+        actionMsg: null,
+        confirmHideMsg: null,
+        gen: 0,
+        onVis: null,
+      };
+      this._state = state;
+
+      box.innerHTML = "";
+      const root = document.createElement("div");
+      root.id = "place-chat";
+      const style = document.createElement("style");
+      style.textContent = `
+        #place-chat {
+          flex: 1;
+          min-height: 0;
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          background:
+            radial-gradient(ellipse at 50% 0%, rgba(248, 113, 113, .22), transparent 55%),
+            linear-gradient(180deg, #050914 0%, #2a0a0e 35%, #19243d 100%);
+          border: 2px solid #f87171;
+          border-radius: 18px 18px 0 0;
+          box-shadow: 0 0 22px rgba(248, 113, 113, .28) inset;
+          overflow: hidden;
+          color: #f8fafc;
+          font: 16px/1.35 system-ui, sans-serif;
+          position: relative;
+        }
+        #place-chat * { box-sizing: border-box; }
+        #place-chat button {
+          font: 600 16px system-ui, sans-serif;
+          min-height: 48px;
+          min-width: 48px;
+          border-radius: 14px;
+          border: 1px solid rgba(255, 255, 255, .18);
+          background: #090d1a;
+          color: #f8fafc;
+          padding: 10px 14px;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+        }
+        #place-chat button:active { transform: scale(.98); }
+        #place-chat button:disabled { opacity: .55; cursor: default; transform: none; }
+        #place-chat .booth-head {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 10px 14px;
+          background: rgba(9, 13, 26, .92);
+          border-bottom: 1.5px solid rgba(248, 113, 113, .45);
+          flex-shrink: 0;
+        }
+        #place-chat .booth-sign {
+          font-weight: 800;
+          letter-spacing: .04em;
+          color: #f87171;
+          text-shadow: 0 0 10px rgba(248, 113, 113, .75);
+          font-size: 18px;
+        }
+        #place-chat .booth-head-title {
+          flex: 1;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-weight: 700;
+        }
+        #place-chat .booth-notice {
+          flex-shrink: 0;
+          margin: 8px 10px 0;
+          padding: 10px 12px;
+          border-radius: 12px;
+          background: rgba(127, 29, 29, .92);
+          border: 1.5px solid #f87171;
+          color: #fef08a;
+          font-size: 15px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        #place-chat .booth-notice button { min-height: 36px; min-width: 36px; padding: 4px 10px; font-size: 14px; }
+        #place-chat .booth-body {
+          flex: 1;
+          min-height: 0;
+          overflow-y: auto;
+          overflow-x: hidden;
+          -webkit-overflow-scrolling: touch;
+          padding: 12px;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          position: relative;
+        }
+        #place-chat .older-btn {
+          align-self: center;
+          font-size: 15px;
+          background: rgba(9, 13, 26, .9);
+          border-color: rgba(248, 113, 113, .45);
+          margin-bottom: 4px;
+        }
+        #place-chat .new-msg-pill {
+          position: absolute;
+          left: 50%;
+          bottom: 138px;
+          transform: translateX(-50%);
+          z-index: 15;
+          background: #facc15;
+          color: #090d1a;
+          border: 2px solid #fff;
+          font-weight: 800;
+          box-shadow: 0 4px 18px rgba(0,0,0,.45);
+          border-radius: 99px;
+          padding: 10px 18px;
+          white-space: nowrap;
+        }
+        #place-chat .chat-row {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          text-align: left;
+          padding: 12px;
+          min-height: 68px;
+          background: rgba(9, 13, 26, .88);
+          border: 1.5px solid rgba(255, 255, 255, .14);
+          border-radius: 16px;
+          overflow: hidden;
+        }
+        #place-chat .chat-row.family {
+          border-color: rgba(254, 240, 138, .65);
+          background: linear-gradient(135deg, rgba(127, 29, 29, .85), rgba(9, 13, 26, .95));
+        }
+        #place-chat .chat-row.paused { opacity: .78; }
+        #place-chat .chat-avatar {
+          width: 46px;
+          height: 46px;
+          border-radius: 14px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 24px;
+          flex-shrink: 0;
+          border: 2px solid var(--p-neon, #f87171);
+          background: var(--p-roof, #7f1d1d);
+        }
+        #place-chat .chat-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+        #place-chat .chat-name-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+        #place-chat .chat-name { font-weight: 700; font-size: 16px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+        #place-chat .chat-badge { font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: rgba(255, 255, 255, .12); color: #cbd5e1; flex-shrink: 0; }
+        #place-chat .chat-preview { font-size: 14px; color: #cbd5e1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #place-chat .chat-dot { width: 14px; height: 14px; border-radius: 50%; background: #fef08a; box-shadow: 0 0 10px rgba(254, 240, 138, .9); flex-shrink: 0; }
+        #place-chat .state-card {
+          margin: auto 0;
+          padding: 22px 16px;
+          text-align: center;
+          background: rgba(9, 13, 26, .85);
+          border: 1.5px dashed rgba(248, 113, 113, .55);
+          border-radius: 18px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 12px;
+        }
+        #place-chat .state-emoji { font-size: 36px; line-height: 1; }
+        #place-chat .msg-row { display: flex; align-items: flex-end; gap: 8px; max-width: 100%; }
+        #place-chat .msg-row.mine { flex-direction: row-reverse; }
+        #place-chat .msg-face {
+          width: 34px;
+          height: 34px;
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 18px;
+          flex-shrink: 0;
+          background: var(--p-roof, #1e293b);
+          border: 1.5px solid var(--p-neon, #94a3b8);
+        }
+        #place-chat .msg-bubble-wrap { max-width: calc(100% - 50px); min-width: 0; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+        #place-chat .msg-row.mine .msg-bubble-wrap { align-items: flex-end; }
+        #place-chat .msg-sender { font-size: 12px; color: #cbd5e1; padding: 0 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #place-chat .msg-bubble {
+          padding: 10px 13px;
+          border-radius: 16px;
+          background: var(--p-wall, #334155);
+          color: #f8fafc;
+          border: 1.5px solid var(--p-neon, rgba(255,255,255,.25));
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+          word-break: break-word;
+          font-size: 16px;
+          line-height: 1.38;
+          max-width: 100%;
+          text-align: left;
+          cursor: pointer;
+        }
+        #place-chat .msg-bubble.emoji-only { font-size: 30px; line-height: 1.15; padding: 6px 10px; }
+        #place-chat .msg-reactions { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px; }
+        #place-chat .rx-chip {
+          font-size: 14px;
+          padding: 2px 8px;
+          border-radius: 99px;
+          background: rgba(9, 13, 26, .88);
+          border: 1px solid rgba(255, 255, 255, .25);
+          color: #f8fafc;
+          min-height: 28px;
+          min-width: 0;
+        }
+        #place-chat .rx-chip.mine { border-color: #fef08a; background: rgba(127, 29, 29, .85); }
+        #place-chat .msg-status { font-size: 13px; color: #cbd5e1; padding: 0 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        #place-chat .msg-status.failed { color: #fca5a5; font-weight: 700; }
+        #place-chat .unsent-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+        #place-chat .unsent-actions button { min-height: 40px; padding: 6px 10px; font-size: 14px; border-color: #f87171; }
+        #place-chat .readonly-banner { flex-shrink: 0; padding: 12px 14px; background: rgba(9, 13, 26, .95); border-top: 1.5px solid rgba(254, 240, 138, .4); color: #fef08a; font-size: 15px; text-align: center; }
+        #place-chat .composer {
+          flex-shrink: 0;
+          background: rgba(9, 13, 26, .96);
+          border-top: 1.5px solid rgba(248, 113, 113, .45);
+          padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        #place-chat .input-err { color: #fca5a5; font-size: 14px; padding: 0 4px; }
+        #place-chat .emoji-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+        #place-chat .emoji-btn {
+          min-height: 48px;
+          min-width: 0;
+          padding: 4px;
+          font-size: 24px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(127, 29, 29, .35);
+          border-color: rgba(248, 113, 113, .38);
+          border-radius: 12px;
+        }
+        #place-chat .emoji-btn.active { border-color: #fef08a; background: rgba(250, 204, 21, .28); }
+        #place-chat .input-row { display: flex; align-items: flex-end; gap: 8px; }
+        #place-chat .draft-input {
+          flex: 1;
+          min-width: 0;
+          min-height: 48px;
+          max-height: 112px;
+          overflow-y: auto;
+          resize: none;
+          border-radius: 14px;
+          border: 1.5px solid rgba(248, 113, 113, .55);
+          background: #0f172a;
+          color: #f8fafc;
+          font: 16px/1.35 system-ui, sans-serif;
+          padding: 11px 12px;
+        }
+        #place-chat .draft-input:focus { outline: 2px solid #f87171; outline-offset: 0; }
+        #place-chat .send-btn { min-height: 48px; min-width: 64px; padding: 0 14px; background: #dc2626; border-color: #f87171; color: #fff; font-weight: 800; flex-shrink: 0; }
+        #place-chat .char-note { font-size: 12px; color: #fca5a5; text-align: right; padding: 0 4px; }
+        #place-chat .sheet-backdrop {
+          position: absolute;
+          inset: 0;
+          background: rgba(5, 9, 20, .78);
+          display: flex;
+          align-items: flex-end;
+          justify-content: center;
+          padding: 12px;
+          z-index: 30;
+        }
+        #place-chat .sheet {
+          width: 100%;
+          max-width: 480px;
+          background: #090d1a;
+          border: 2px solid #f87171;
+          border-radius: 20px;
+          padding: 16px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        #place-chat .sheet-title { font-weight: 800; font-size: 17px; color: #fef08a; }
+        #place-chat .sheet-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        #place-chat .sheet-actions button { flex: 1; }
+        #place-chat .danger-btn { background: #7f1d1d; border-color: #f87171; color: #fff; }
+      `;
+      root.appendChild(style);
+      box.appendChild(root);
+      state.root = root;
+
+      state.onVis = () => {
+        if (!state.alive) return;
+        if (!document.hidden) runPoll();
+      };
+      document.addEventListener("visibilitychange", state.onVis);
+
+      function personById(id) {
+        return street.people.find((p) => p.id === id) ?? { id, displayName: "Someone", avatar: "star", color: "blue", isActive: false };
+      }
+      function paletteFor(color) { return COLOR_MAP[color] ?? COLOR_MAP.blue; }
+      function codePointLen(str) { return [...(str || "")].length; }
+      function clampCodePoints(str, max) {
+        const arr = [...(str || "")];
+        return arr.length <= max ? str : arr.slice(0, max).join("");
+      }
+      function isEmojiOnly(str) { return EMOJI_ROW.includes((str || "").trim()); }
+      function draftKey(chatId) { return "chat:draft:" + chatId; }
+      function unsentKey(chatId) { return "chat:unsent:" + chatId; }
+      function loadUnsent(chatId) {
+        const raw = street.kept(unsentKey(chatId));
+        return Array.isArray(raw) ? raw : [];
+      }
+      function saveUnsent(chatId, list) { street.keep(unsentKey(chatId), list.length ? list : null); }
+
+      function upsertMessage(list, msg) {
+        const idx = list.findIndex((m) => m.id === msg.id);
+        if (idx >= 0) list[idx] = { ...list[idx], ...msg };
+        else list.push(msg);
+        list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        return list;
+      }
+
+      function handleCommonError(res) {
+        if (!state.alive) return true;
+        const code = res?.body?.code;
+        if (code === "NOT_LOGGED_IN" || code === "ACCOUNT_OFF") {
+          stopPolling();
+          return true;
+        }
+        if (code === "FEATURE_OFF") {
+          stopPolling();
+          street.leave("closed");
+          return true;
+        }
+        return false;
+      }
+
+      function stopPolling() {
+        if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+      }
+      function startPolling() {
+        stopPolling();
+        state.pollTimer = setInterval(() => {
+          if (!state.alive || document.hidden) return;
+          runPoll();
+        }, POLL_MS);
+      }
+
+      function isNearBottom(el) {
+        if (!el) return true;
+        return (el.scrollHeight - el.scrollTop - el.clientHeight) < 90;
+      }
+
+      async function runPoll() {
+        if (!state.alive || state.polling || document.hidden) return;
+        state.polling = true;
+        const myGen = state.gen;
+        try {
+          if (state.screen === "list") {
+            const [cRes, nRes] = await Promise.all([street.ask("GET", "/chat"), street.ask("GET", "/notices")]);
+            if (!state.alive || state.gen !== myGen || state.screen !== "list") return;
+            if (handleCommonError(cRes) || handleCommonError(nRes)) return;
+            if (cRes.body?.ok && nRes.body?.ok) {
+              state.chats = cRes.body.chats ?? [];
+              state.notices = new Set((nRes.body.notices ?? []).map((n) => n.key));
+              renderListBody();
+            }
+          } else if (state.screen === "chat" && state.activeChat) {
+            const chatId = state.activeChat.id;
+            const res = await street.ask("GET", "/chat/" + encodeURIComponent(chatId) + "/messages?after=" + state.rev);
+            if (!state.alive || state.gen !== myGen || state.screen !== "chat" || state.activeChat?.id !== chatId) return;
+            if (handleCommonError(res)) return;
+            if (res.body?.ok) {
+              const incoming = res.body.messages ?? [];
+              if (typeof res.body.rev === "number") state.rev = res.body.rev;
+              if (incoming.length) {
+                const bodyEl = root.querySelector("#chat-msg-body");
+                const wasNearBottom = isNearBottom(bodyEl);
+                const hadNew = incoming.some((m) => !state.messages.some((old) => old.id === m.id));
+                incoming.forEach((m) => upsertMessage(state.messages, m));
+                if (hadNew && !wasNearBottom) {
+                  state.newMsgWaiting = true;
+                  renderMessages({ preserveScroll: true });
+                } else {
+                  state.newMsgWaiting = false;
+                  renderMessages({ scrollToBottom: wasNearBottom, preserveScroll: !wasNearBottom });
+                }
+                if (hadNew) street.ask("POST", "/chat/" + encodeURIComponent(chatId) + "/read").catch(() => {});
+              }
+            }
+          }
+        } catch {
+          // Transient drop: retry next tick
+        } finally {
+          state.polling = false;
+        }
+      }
+
+      async function sendMessage(chatId, text, options = {}) {
+        if (!state.alive || !state.activeChat || state.activeChat.id !== chatId) return { ok: false };
+        const trimmed = text.trim();
+        if (!trimmed) return { ok: false };
+        const safeText = clampCodePoints(text, MAX_CHARS);
+        const msgId = options.id || street.newId();
+        const myGen = state.gen;
+        const createdAt = options.createdAt || Date.now();
+
+        const pending = { id: msgId, chatId, senderId: street.me.id, text: safeText, createdAt, rev: 0, reactions: {}, _localStatus: "sending" };
+        upsertMessage(state.messages, pending);
+        state.inputError = null;
+        renderMessages({ scrollToBottom: true });
+
+        // Kept on the phone before it's sent, so leaving right now can't lose it.
+        const notUnsent = () => saveUnsent(chatId, loadUnsent(chatId).filter((u) => u.id !== msgId));
+        const unsent = loadUnsent(chatId).filter((u) => u.id !== msgId);
+        unsent.push({ id: msgId, chatId, senderId: street.me.id, text: safeText, createdAt });
+        unsent.sort((a, b) => a.createdAt - b.createdAt);
+        saveUnsent(chatId, unsent);
+        if (options.clearDraft) street.keep(draftKey(chatId), null);
+
+        try {
+          const res = await street.ask("POST", "/chat/" + encodeURIComponent(chatId) + "/messages", { id: msgId, text: safeText });
+          if (res.body?.ok) notUnsent(); // even if they've left this chat already
+          if (!state.alive || state.gen !== myGen || state.activeChat?.id !== chatId) return { ok: false };
+          if (handleCommonError(res)) return { ok: false };
+
+          if (res.body?.ok && res.body.message) {
+            const saved = { ...res.body.message, _localStatus: "sent" };
+            upsertMessage(state.messages, saved);
+            // state.rev stays put: only a poll moves it, or a message sent just before mine gets skipped.
+            renderMessages({ scrollToBottom: true });
+            return { ok: true };
+          }
+
+          if (res.body?.code === "CANNOT_CHAT") {
+            state.messages = state.messages.filter((m) => m.id !== msgId);
+            notUnsent();
+            state.activeChat.readOnly = true;
+            state.activeChat.cannotReason = res.body.message || "You can't send messages here right now.";
+            renderChatShell();
+            renderMessages({ scrollToBottom: true });
+            return { ok: false, code: "CANNOT_CHAT" };
+          }
+
+          if (res.body?.code && res.body.code.startsWith("INVALID_")) {
+            // Keep their words in the box, remove fake bubble, don't loop retries
+            notUnsent();
+            state.messages = state.messages.filter((m) => m.id !== msgId);
+            state.inputError = res.body.message || "Check your message and try again.";
+            if (options.clearDraft) {
+              street.keep(draftKey(chatId), safeText);
+              const ta = root.querySelector("#chat-draft-input");
+              if (ta && !ta.value) ta.value = safeText;
+            }
+            renderChatError();
+            renderMessages({ preserveScroll: true });
+            return { ok: false, code: res.body.code };
+          }
+
+          // Server error: keep unsent with same id for Try again
+          upsertMessage(state.messages, { ...pending, _localStatus: "failed", _error: res.body?.message || "Not sent" });
+          renderMessages({ scrollToBottom: true });
+          return { ok: false };
+        } catch {
+          if (!state.alive || state.gen !== myGen || state.activeChat?.id !== chatId) return { ok: false };
+          upsertMessage(state.messages, { ...pending, _localStatus: "failed", _error: "No internet" });
+          renderMessages({ scrollToBottom: true });
+          return { ok: false };
+        }
+      }
+
+      async function toggleReaction(msg, emoji) {
+        const chatId = state.activeChat?.id;
+        if (!chatId || !msg) return;
+        const current = msg.reactions?.[street.me.id] ?? null;
+        const nextEmoji = current === emoji ? null : emoji;
+        closeSheets();
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("PUT", "/chat/" + encodeURIComponent(chatId) + "/messages/" + encodeURIComponent(msg.id) + "/reaction", { emoji: nextEmoji });
+          if (!state.alive || state.gen !== myGen || state.activeChat?.id !== chatId) return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok && res.body.message) {
+            upsertMessage(state.messages, res.body.message);
+            renderMessages({ preserveScroll: true });
+          } else if (res.body?.code === "NOT_FOUND") {
+            state.messages = state.messages.filter((m) => m.id !== msg.id);
+            renderMessages({ preserveScroll: true });
+          }
+        } catch {
+          // Offline: leave existing reaction untouched
+        }
+      }
+
+      async function hideMessage(msg) {
+        const chatId = state.activeChat?.id;
+        if (!chatId || !msg) return;
+        closeSheets();
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("DELETE", "/chat/" + encodeURIComponent(chatId) + "/messages/" + encodeURIComponent(msg.id));
+          if (!state.alive || state.gen !== myGen || state.activeChat?.id !== chatId) return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok || res.body?.code === "NOT_FOUND") {
+            state.messages = state.messages.filter((m) => m.id !== msg.id);
+            renderMessages({ preserveScroll: true });
+          }
+        } catch {
+          // Offline: show brief error
+        }
+      }
+
+      async function loadOlderMessages() {
+        const chatId = state.activeChat?.id;
+        if (!chatId || state.loadingOlder || !state.hasOlder) return;
+        const oldest = state.messages.find((m) => !m._localStatus || m._localStatus === "sent");
+        if (!oldest) { state.hasOlder = false; renderMessages({ preserveScroll: true }); return; }
+        state.loadingOlder = true;
+        renderMessages({ preserveScroll: true });
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("GET", "/chat/" + encodeURIComponent(chatId) + "/messages?before=" + encodeURIComponent(oldest.id));
+          if (!state.alive || state.gen !== myGen || state.activeChat?.id !== chatId) return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok) {
+            const older = res.body.messages ?? [];
+            state.hasOlder = older.length >= 50;
+            const bodyEl = root.querySelector("#chat-msg-body");
+            const prevHeight = bodyEl ? bodyEl.scrollHeight : 0;
+            const prevTop = bodyEl ? bodyEl.scrollTop : 0;
+            older.forEach((m) => upsertMessage(state.messages, m));
+            state.loadingOlder = false;
+            renderMessages({ preserveScroll: true });
+            const nextBody = root.querySelector("#chat-msg-body");
+            if (nextBody) nextBody.scrollTop = (nextBody.scrollHeight - prevHeight) + prevTop;
+          }
+        } catch {
+          state.loadingOlder = false;
+          renderMessages({ preserveScroll: true });
+        } finally {
+          state.loadingOlder = false;
+        }
+      }
+
+      function closeSheets() {
+        state.actionMsg = null;
+        state.confirmHideMsg = null;
+        const old = root.querySelector("#chat-sheet-backdrop");
+        if (old) old.remove();
+      }
+
+      function openMessageSheet(msg) {
+        closeSheets();
+        state.actionMsg = msg;
+        const bd = document.createElement("div");
+        bd.className = "sheet-backdrop";
+        bd.id = "chat-sheet-backdrop";
+        bd.onclick = (e) => { if (e.target === bd) closeSheets(); };
+
+        const sheet = document.createElement("div");
+        sheet.className = "sheet";
+
+        const title = document.createElement("div");
+        title.className = "sheet-title";
+        title.textContent = "React or hide";
+
+        const mine = msg.reactions?.[street.me.id] ?? null;
+        const eRow = document.createElement("div");
+        eRow.className = "emoji-row";
+        EMOJI_ROW.forEach((em) => {
+          const eb = document.createElement("button");
+          eb.type = "button";
+          eb.className = "emoji-btn" + (mine === em ? " active" : "");
+          eb.textContent = em;
+          eb.setAttribute("aria-label", mine === em ? "Remove " + em : "React with " + em);
+          eb.onclick = () => toggleReaction(msg, em);
+          eRow.appendChild(eb);
+        });
+
+        const actions = document.createElement("div");
+        actions.className = "sheet-actions";
+        const hideBtn = document.createElement("button");
+        hideBtn.type = "button";
+        hideBtn.className = "danger-btn";
+        hideBtn.textContent = "🙈 Hide message";
+        hideBtn.onclick = () => openConfirmHide(msg);
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.textContent = "Close";
+        cancelBtn.onclick = closeSheets;
+        actions.append(hideBtn, cancelBtn);
+
+        sheet.append(title, eRow, actions);
+        bd.appendChild(sheet);
+        root.appendChild(bd);
+      }
+
+      function openConfirmHide(msg) {
+        closeSheets();
+        state.confirmHideMsg = msg;
+        const bd = document.createElement("div");
+        bd.className = "sheet-backdrop";
+        bd.id = "chat-sheet-backdrop";
+        bd.onclick = (e) => { if (e.target === bd) closeSheets(); };
+
+        const sheet = document.createElement("div");
+        sheet.className = "sheet";
+        const title = document.createElement("div");
+        title.className = "sheet-title";
+        title.textContent = "Hide this message?";
+        const desc = document.createElement("div");
+        desc.textContent = "This hides it for you. Everybody else can still see it.";
+        const actions = document.createElement("div");
+        actions.className = "sheet-actions";
+        const yes = document.createElement("button");
+        yes.type = "button";
+        yes.className = "danger-btn";
+        yes.textContent = "🙈 Yes, hide it";
+        yes.onclick = () => hideMessage(msg);
+        const no = document.createElement("button");
+        no.type = "button";
+        no.textContent = "Cancel";
+        no.onclick = closeSheets;
+        actions.append(yes, no);
+
+        sheet.append(title, desc, actions);
+        bd.appendChild(sheet);
+        root.appendChild(bd);
+      }
+
+      function buildBoothHeader(titleText, signText) {
+        const head = document.createElement("div");
+        head.className = "booth-head";
+        const sign = document.createElement("span");
+        sign.className = "booth-sign";
+        sign.textContent = signText;
+        const title = document.createElement("span");
+        title.className = "booth-head-title";
+        title.textContent = titleText;
+        head.append(sign, title);
+        return head;
+      }
+
+      function renderListNotice() {
+        const old = root.querySelector("#chat-list-notice");
+        if (old) old.remove();
+        if (!state.listNotice) return;
+        const bar = document.createElement("div");
+        bar.className = "booth-notice";
+        bar.id = "chat-list-notice";
+        const txt = document.createElement("span");
+        txt.textContent = state.listNotice;
+        const ok = document.createElement("button");
+        ok.type = "button";
+        ok.textContent = "OK";
+        ok.onclick = () => { state.listNotice = null; renderListNotice(); };
+        bar.append(txt, ok);
+        const head = root.querySelector(".booth-head");
+        if (head) head.after(bar);
+      }
+
+      function showListScreen() {
+        state.gen++;
+        state.screen = "list";
+        state.activeChat = null;
+        state.messages = [];
+        state.rev = 0;
+        state.hasOlder = false;
+        state.newMsgWaiting = false;
+        state.inputError = null;
+        closeSheets();
+        street.title(PLACE.title);
+
+        root.replaceChildren(style);
+        root.appendChild(buildBoothHeader("Pick a chat", "☎️"));
+        const body = document.createElement("div");
+        body.className = "booth-body";
+        body.id = "chat-list-body";
+        root.appendChild(body);
+        renderListNotice();
+
+        renderListState("loading");
+        loadList();
+        startPolling();
+      }
+
+      function renderListState(kind, message) {
+        const body = root.querySelector("#chat-list-body");
+        if (!body) return;
+        body.innerHTML = "";
+        const card = document.createElement("div");
+        card.className = "state-card";
+        const em = document.createElement("div");
+        em.className = "state-emoji";
+        const txt = document.createElement("div");
+        if (kind === "loading") {
+          em.textContent = "☎️";
+          txt.textContent = "Opening the phone booth…";
+          card.append(em, txt);
+        } else if (kind === "broken") {
+          em.textContent = "📡";
+          txt.textContent = message || "No signal right now.";
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.textContent = "🔄 Try again";
+          retry.onclick = () => { renderListState("loading"); loadList(); };
+          card.append(em, txt, retry);
+        }
+        body.appendChild(card);
+      }
+
+      async function loadList() {
+        const myGen = state.gen;
+        try {
+          const [cRes, nRes] = await Promise.all([street.ask("GET", "/chat"), street.ask("GET", "/notices")]);
+          if (!state.alive || state.gen !== myGen || state.screen !== "list") return;
+          if (handleCommonError(cRes) || handleCommonError(nRes)) return;
+          if (!cRes.body?.ok) { renderListState("broken", cRes.body?.message); return; }
+          state.chats = cRes.body.chats ?? [];
+          state.notices = new Set((nRes.body?.notices ?? []).map((n) => n.key));
+          renderListBody();
+        } catch {
+          if (!state.alive || state.gen !== myGen || state.screen !== "list") return;
+          renderListState("broken", "Can't reach the phone booth. Check your signal!");
+        }
+      }
+
+      function renderListBody() {
+        const body = root.querySelector("#chat-list-body");
+        if (!body) return;
+        body.innerHTML = "";
+
+        const chatByPerson = new Map();
+        let familyChat = null;
+        for (const c of state.chats) {
+          if (c.id === "family") familyChat = c;
+          else if (c.with) chatByPerson.set(c.with, c);
+        }
+        if (!familyChat) familyChat = { id: "family", with: null, lastMessage: null };
+
+        body.appendChild(makeRow({
+          isFamily: true, avatar: "🏠", name: "Family Chat", color: "red", paused: false,
+          lastMessage: familyChat.lastMessage, hasDot: state.notices.has("chat:family"),
+          onTap: () => enterChat({ id: "family", with: null, readOnly: false, cannotReason: null }),
+        }));
+
+        const seen = new Set();
+        for (const p of street.people) {
+          if (p.id === street.me.id) continue;
+          const existing = chatByPerson.get(p.id) ?? null;
+          if (p.isActive === false && !existing) continue;
+          seen.add(p.id);
+          body.appendChild(makeRow({
+            isFamily: false, avatar: street.face(p.avatar), name: p.displayName, color: p.color,
+            paused: p.isActive === false,
+            lastMessage: existing ? existing.lastMessage : null,
+            hasDot: existing ? state.notices.has("chat:" + existing.id) : false,
+            onTap: () => {
+              if (existing) {
+                enterChat({
+                  id: existing.id, with: p.id, readOnly: p.isActive === false,
+                  cannotReason: p.isActive === false ? (p.displayName + " is away right now. You can still read old messages.") : null,
+                });
+              } else {
+                startPrivateChat(p.id);
+              }
+            },
+          }));
+        }
+
+        for (const [pid, c] of chatByPerson.entries()) {
+          if (seen.has(pid)) continue;
+          const p = personById(pid);
+          body.appendChild(makeRow({
+            isFamily: false, avatar: street.face(p.avatar), name: p.displayName, color: p.color,
+            paused: true, lastMessage: c.lastMessage, hasDot: state.notices.has("chat:" + c.id),
+            onTap: () => enterChat({ id: c.id, with: pid, readOnly: true, cannotReason: "They are away right now." }),
+          }));
+        }
+      }
+
+      function makeRow({ isFamily, avatar, name, color, paused, lastMessage, hasDot, onTap }) {
+        const pal = paletteFor(color);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chat-row" + (isFamily ? " family" : "") + (paused ? " paused" : "");
+        btn.style.setProperty("--p-neon", isFamily ? "#fef08a" : pal.neon);
+        btn.style.setProperty("--p-roof", isFamily ? "#7f1d1d" : pal.roof);
+
+        const av = document.createElement("div");
+        av.className = "chat-avatar";
+        av.textContent = avatar;
+        const meta = document.createElement("div");
+        meta.className = "chat-meta";
+        const nameLine = document.createElement("div");
+        nameLine.className = "chat-name-line";
+        const nm = document.createElement("span");
+        nm.className = "chat-name";
+        nm.textContent = name;
+        nameLine.appendChild(nm);
+        if (paused) {
+          const badge = document.createElement("span");
+          badge.className = "chat-badge";
+          badge.textContent = "away";
+          nameLine.appendChild(badge);
+        }
+        const prev = document.createElement("div");
+        prev.className = "chat-preview";
+        if (lastMessage && lastMessage.text) {
+          const who = lastMessage.senderId === street.me.id ? "You: " : (isFamily ? personById(lastMessage.senderId).displayName + ": " : "");
+          prev.textContent = who + lastMessage.text.replace(/\s+/g, " ");
+        } else {
+          prev.textContent = paused ? "Old chat" : "Tap to say hi!";
+        }
+        meta.append(nameLine, prev);
+        btn.append(av, meta);
+        if (hasDot) {
+          const dot = document.createElement("span");
+          dot.className = "chat-dot";
+          dot.setAttribute("aria-label", "New message");
+          btn.appendChild(dot);
+        }
+        btn.onclick = onTap;
+        return btn;
+      }
+
+      async function startPrivateChat(personId) {
+        if (state.openingPersonId) return;
+        state.openingPersonId = personId;
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("POST", "/chat/with/" + encodeURIComponent(personId));
+          if (!state.alive || state.gen !== myGen || state.screen !== "list") return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok && res.body.chat) {
+            state.listNotice = null;
+            enterChat({ id: res.body.chat.id, with: personId, readOnly: false, cannotReason: null });
+          } else {
+            // Keep the chat list visible and show the message as a banner
+            state.listNotice = res.body?.message || "Couldn't open that chat right now.";
+            renderListNotice();
+          }
+        } catch {
+          if (!state.alive || state.gen !== myGen || state.screen !== "list") return;
+          state.listNotice = "No signal right now. Try again!";
+          renderListNotice();
+        } finally {
+          state.openingPersonId = null;
+        }
+      }
+
+      function enterChat(chatInfo) {
+        state.gen++;
+        state.screen = "chat";
+        state.activeChat = chatInfo;
+        state.messages = [];
+        state.rev = 0;
+        state.hasOlder = false;
+        state.loadingOlder = false;
+        state.newMsgWaiting = false;
+        state.inputError = null;
+        closeSheets();
+
+        street.deeper(() => { if (!state.alive) return; showListScreen(); });
+        const chatTitle = chatInfo.id === "family" ? "Family Chat" : personById(chatInfo.with).displayName;
+        street.title(chatTitle);
+        renderChatShell();
+        loadMessages();
+        startPolling();
+      }
+
+      function renderChatError() {
+        const el = root.querySelector("#chat-input-err");
+        if (!el) return;
+        if (state.inputError) {
+          el.hidden = false;
+          el.textContent = state.inputError;
+        } else {
+          el.hidden = true;
+          el.textContent = "";
+        }
+      }
+
+      function renderChatShell() {
+        const chatInfo = state.activeChat;
+        if (!chatInfo) return;
+        const chatTitle = chatInfo.id === "family" ? "Family Chat" : personById(chatInfo.with).displayName;
+        const signIcon = chatInfo.id === "family" ? "🏠" : street.face(personById(chatInfo.with).avatar);
+
+        root.replaceChildren(style);
+        root.appendChild(buildBoothHeader(chatTitle, signIcon));
+
+        const body = document.createElement("div");
+        body.className = "booth-body";
+        body.id = "chat-msg-body";
+        body.addEventListener("scroll", () => {
+          if (state.newMsgWaiting && isNearBottom(body)) {
+            state.newMsgWaiting = false;
+            const pill = root.querySelector("#chat-new-pill");
+            if (pill) pill.remove();
+          }
+        });
+        root.appendChild(body);
+
+        if (chatInfo.readOnly) {
+          const ro = document.createElement("div");
+          ro.className = "readonly-banner";
+          ro.textContent = "💤 " + (chatInfo.cannotReason || "Read only right now.");
+          root.appendChild(ro);
+        } else {
+          const composer = document.createElement("div");
+          composer.className = "composer";
+
+          const errEl = document.createElement("div");
+          errEl.className = "input-err";
+          errEl.id = "chat-input-err";
+          errEl.hidden = !state.inputError;
+          errEl.textContent = state.inputError || "";
+          composer.appendChild(errEl);
+
+          const eRow = document.createElement("div");
+          eRow.className = "emoji-row";
+          EMOJI_ROW.forEach((em) => {
+            const eb = document.createElement("button");
+            eb.type = "button";
+            eb.className = "emoji-btn";
+            eb.textContent = em;
+            eb.setAttribute("aria-label", "Send " + em);
+            eb.onclick = () => sendMessage(chatInfo.id, em, { clearDraft: false });
+            eRow.appendChild(eb);
+          });
+          composer.appendChild(eRow);
+
+          const inRow = document.createElement("div");
+          inRow.className = "input-row";
+          const ta = document.createElement("textarea");
+          ta.className = "draft-input";
+          ta.id = "chat-draft-input";
+          ta.rows = 1;
+          ta.placeholder = "Type a message…";
+          ta.value = clampCodePoints(street.kept(draftKey(chatInfo.id)) || "", MAX_CHARS);
+
+          const charNote = document.createElement("div");
+          charNote.className = "char-note";
+          charNote.hidden = true;
+
+          function autosize() {
+            ta.style.height = "auto";
+            ta.style.height = Math.min(ta.scrollHeight, 112) + "px";
+            const len = codePointLen(ta.value);
+            if (len >= 900) {
+              charNote.hidden = false;
+              charNote.textContent = len + " / " + MAX_CHARS;
+            } else {
+              charNote.hidden = true;
+            }
+          }
+
+          ta.addEventListener("input", () => {
+            const clamped = clampCodePoints(ta.value, MAX_CHARS);
+            if (clamped !== ta.value) ta.value = clamped;
+            street.keep(draftKey(chatInfo.id), ta.value ? ta.value : null);
+            state.inputError = null;
+            renderChatError();
+            autosize();
+          });
+
+          const sendBtn = document.createElement("button");
+          sendBtn.type = "button";
+          sendBtn.className = "send-btn";
+          sendBtn.textContent = "📤 Send";
+          sendBtn.onclick = async () => {
+            if (state.sendingBusy) return;
+            const text = ta.value;
+            if (!text.trim()) return;
+            state.sendingBusy = true;
+            sendBtn.disabled = true;
+            ta.value = "";
+            autosize();
+            try {
+              const r = await sendMessage(chatInfo.id, text, { clearDraft: true });
+              if (!r.ok && r.code && r.code.startsWith("INVALID_")) {
+                ta.value = text;
+                autosize();
+              }
+            } finally {
+              state.sendingBusy = false;
+              if (sendBtn.isConnected) sendBtn.disabled = false;
+            }
+          };
+
+          inRow.append(ta, sendBtn);
+          composer.append(inRow, charNote);
+          root.appendChild(composer);
+          autosize();
+        }
+      }
+
+      function renderMessagesState(kind, message) {
+        const body = root.querySelector("#chat-msg-body");
+        if (!body) return;
+        body.innerHTML = "";
+        const card = document.createElement("div");
+        card.className = "state-card";
+        const em = document.createElement("div");
+        em.className = "state-emoji";
+        const txt = document.createElement("div");
+        if (kind === "loading") {
+          em.textContent = "💬";
+          txt.textContent = "Loading messages…";
+          card.append(em, txt);
+        } else if (kind === "broken") {
+          em.textContent = "📡";
+          txt.textContent = message || "Couldn't load messages.";
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.textContent = "🔄 Try again";
+          retry.onclick = () => loadMessages();
+          card.append(em, txt, retry);
+        }
+        body.appendChild(card);
+      }
+
+      async function loadMessages() {
+        const chatInfo = state.activeChat;
+        if (!chatInfo) return;
+        const chatId = chatInfo.id;
+        const myGen = state.gen;
+        renderMessagesState("loading");
+        try {
+          const res = await street.ask("GET", "/chat/" + encodeURIComponent(chatId) + "/messages");
+          if (!state.alive || state.gen !== myGen || state.activeChat?.id !== chatId) return;
+          if (handleCommonError(res)) return;
+          if (!res.body?.ok) { renderMessagesState("broken", res.body?.message); return; }
+          const fetched = res.body.messages ?? [];
+          state.hasOlder = fetched.length >= 50;
+          state.messages = [];
+          fetched.forEach((m) => upsertMessage(state.messages, m));
+          loadUnsent(chatId).forEach((u) => {
+            if (!state.messages.some((m) => m.id === u.id)) {
+              upsertMessage(state.messages, { ...u, _localStatus: "failed" });
+            }
+          });
+          state.rev = typeof res.body.rev === "number" ? res.body.rev : 0;
+          renderMessages({ scrollToBottom: true });
+          street.ask("POST", "/chat/" + encodeURIComponent(chatId) + "/read").catch(() => {});
+          state.notices.delete("chat:" + chatId);
+        } catch {
+          if (!state.alive || state.gen !== myGen || state.activeChat?.id !== chatId) return;
+          renderMessagesState("broken", "No signal right now. Try again!");
+        }
+      }
+
+      function renderMessages(opts = {}) {
+        const body = root.querySelector("#chat-msg-body");
+        if (!body) return;
+        const prevTop = body.scrollTop;
+        body.innerHTML = "";
+
+        const oldPill = root.querySelector("#chat-new-pill");
+        if (oldPill) oldPill.remove();
+
+        if (state.hasOlder) {
+          const olderBtn = document.createElement("button");
+          olderBtn.type = "button";
+          olderBtn.className = "older-btn";
+          olderBtn.disabled = state.loadingOlder;
+          olderBtn.textContent = state.loadingOlder ? "Loading older…" : "⬆️ Load older";
+          olderBtn.onclick = loadOlderMessages;
+          body.appendChild(olderBtn);
+        }
+
+        if (!state.messages.length) {
+          const card = document.createElement("div");
+          card.className = "state-card";
+          const em = document.createElement("div");
+          em.className = "state-emoji";
+          em.textContent = "👋";
+          const txt = document.createElement("div");
+          txt.textContent = state.activeChat?.readOnly
+            ? "No old messages here."
+            : "Say hi! Tap a big emoji below or type a note.";
+          card.append(em, txt);
+          body.appendChild(card);
+          return;
+        }
+
+        for (const m of state.messages) {
+          const mine = m.senderId === street.me.id;
+          const p = personById(m.senderId);
+          const pal = paletteFor(p.color);
+
+          const row = document.createElement("div");
+          row.className = "msg-row" + (mine ? " mine" : "");
+          row.style.setProperty("--p-wall", pal.wall);
+          row.style.setProperty("--p-roof", pal.roof);
+          row.style.setProperty("--p-neon", pal.neon);
+
+          const face = document.createElement("div");
+          face.className = "msg-face";
+          face.textContent = street.face(p.avatar);
+
+          const wrap = document.createElement("div");
+          wrap.className = "msg-bubble-wrap";
+
+          if (!mine && state.activeChat?.id === "family") {
+            const sn = document.createElement("div");
+            sn.className = "msg-sender";
+            sn.textContent = p.displayName;
+            wrap.appendChild(sn);
+          }
+
+          const bubble = document.createElement("button");
+          bubble.type = "button";
+          bubble.className = "msg-bubble" + (isEmojiOnly(m.text) ? " emoji-only" : "");
+          bubble.textContent = m.text;
+          if (!m._localStatus || m._localStatus === "sent") {
+            bubble.onclick = () => openMessageSheet(m);
+          }
+          wrap.appendChild(bubble);
+
+          // Reaction chips
+          const rxEntries = m.reactions ? Object.entries(m.reactions) : [];
+          if (rxEntries.length) {
+            const grouped = new Map();
+            for (const [uid, em] of rxEntries) {
+              if (!em) continue;
+              const entry = grouped.get(em) ?? { count: 0, mine: false };
+              entry.count++;
+              if (uid === street.me.id) entry.mine = true;
+              grouped.set(em, entry);
+            }
+            if (grouped.size) {
+              const rxBar = document.createElement("div");
+              rxBar.className = "msg-reactions";
+              for (const [em, info] of grouped.entries()) {
+                const chip = document.createElement("button");
+                chip.type = "button";
+                chip.className = "rx-chip" + (info.mine ? " mine" : "");
+                chip.textContent = em + (info.count > 1 ? " " + info.count : "");
+                chip.onclick = () => toggleReaction(m, em);
+                rxBar.appendChild(chip);
+              }
+              wrap.appendChild(rxBar);
+            }
+          }
+
+          if (m._localStatus === "sending") {
+            const st = document.createElement("div");
+            st.className = "msg-status";
+            st.textContent = "Sending…";
+            wrap.appendChild(st);
+          } else if (m._localStatus === "failed") {
+            const st = document.createElement("div");
+            st.className = "msg-status failed";
+            st.textContent = m._error ? "Not sent: " + m._error : "Not sent";
+            wrap.appendChild(st);
+
+            const acts = document.createElement("div");
+            acts.className = "unsent-actions";
+            const retryBtn = document.createElement("button");
+            retryBtn.type = "button";
+            retryBtn.textContent = "🔄 Try again";
+            retryBtn.onclick = () => sendMessage(state.activeChat.id, m.text, { id: m.id, createdAt: m.createdAt });
+
+            const editBtn = document.createElement("button");
+            editBtn.type = "button";
+            editBtn.textContent = "✏️ Edit";
+            editBtn.onclick = () => {
+              // Remove failed item (editing gives a new id when re-sent!)
+              state.messages = state.messages.filter((x) => x.id !== m.id);
+              saveUnsent(state.activeChat.id, loadUnsent(state.activeChat.id).filter((u) => u.id !== m.id));
+              const ta = root.querySelector("#chat-draft-input");
+              if (ta) {
+                ta.value = m.text;
+                street.keep(draftKey(state.activeChat.id), m.text);
+                ta.dispatchEvent(new Event("input"));
+                ta.focus();
+              }
+              renderMessages({ preserveScroll: true });
+            };
+
+            acts.append(retryBtn, editBtn);
+            wrap.appendChild(acts);
+          }
+
+          row.append(face, wrap);
+          body.appendChild(row);
+        }
+
+        if (opts.scrollToBottom) {
+          body.scrollTop = body.scrollHeight;
+        } else if (opts.preserveScroll) {
+          body.scrollTop = prevTop;
+        }
+
+        if (state.newMsgWaiting) {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "new-msg-pill";
+          pill.id = "chat-new-pill";
+          pill.textContent = "⬇️ New message";
+          pill.onclick = () => {
+            state.newMsgWaiting = false;
+            pill.remove();
+            body.scrollTo({ top: body.scrollHeight, behavior: "smooth" });
+          };
+          root.appendChild(pill);
+        }
+      }
+
+      showListScreen();
+    },
+
+    close() {
+      if (!this._state) return;
+      this._state.alive = false;
+      this._state.gen++;
+      if (this._state.pollTimer) { clearInterval(this._state.pollTimer); this._state.pollTimer = null; }
+      if (this._state.onVis) { document.removeEventListener("visibilitychange", this._state.onVis); this._state.onVis = null; }
+      if (this._state.box) this._state.box.innerHTML = "";
+      this._state = null;
+    },
+  };
+</script>
+</body>
+</html>

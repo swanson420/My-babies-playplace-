@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Building test — Family Board</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; overflow-x:hidden; }
+  body { display:flex; flex-direction:column; padding-top:env(safe-area-inset-top, 0px); padding-bottom:env(safe-area-inset-bottom, 0px); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; flex-shrink:0; }
+  #bar #title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:18px; }
+  #place { flex:1; min-height:0; width:100%; max-width:520px; margin:0 auto; display:flex; flex-direction:column; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back" type="button">⬅️ Back</button><b id="title"></b><button id="test-toggle" type="button" style="font-size:14px;padding:8px 10px;">🧪 Test</button></div>
+<div id="test-panel" hidden style="max-width:520px;width:100%;margin:0 auto;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px;background:#090d1a;border-bottom:1px solid rgba(255,255,255,.16);"></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    empty: false,
+    lots: false,
+    featureOff: false,
+    drawingsOff: false,
+    noDrawings: false,
+    answers: {},
+    links: {},
+    state: null,
+  };
+
+  function makeSvgUrl(svg) {
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  function makePretendBoardState() {
+    const now = Date.now();
+    const drawings = [
+      { id: "d1", accountId: "kid1", title: "Space Rocket", isShared: false, createdAt: now - 500000, updatedAt: now - 500000 },
+      { id: "d2", accountId: "kid1", title: "Happy Cat", isShared: true, createdAt: now - 400000, updatedAt: now - 400000 },
+    ];
+    pretend.links["/board/b2/picture"] = makeSvgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='640' height='360'><rect width='640' height='360' fill='#1e3a8a'/><circle cx='500' cy='90' r='55' fill='#facc15'/><path d='M0 280 Q180 180 360 270 T640 250 L640 360 L0 360 Z' fill='#16a34a'/><text x='30' y='60' fill='white' font-size='32' font-family='sans-serif'>Family Park Sunset</text></svg>");
+    pretend.links["/board/b3/picture"] = makeSvgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='320' height='560'><rect width='320' height='560' fill='#4c1d95'/><polygon points='160,60 200,190 300,190 215,260 245,390 160,310 75,390 105,260 20,190 120,190' fill='#fbbf24'/><text x='160' y='500' text-anchor='middle' fill='white' font-size='28' font-family='sans-serif'>Tall Star!</text></svg>");
+    pretend.links["/drawings/d1/picture"] = makeSvgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'><rect width='400' height='300' fill='#0f172a'/><path d='M200 40 L240 160 L160 160 Z' fill='#f87171'/><rect x='170' y='160' width='60' height='70' rx='8' fill='#e2e8f0'/><polygon points='180,230 220,230 200,280' fill='#facc15'/></svg>");
+    pretend.links["/drawings/d2/picture"] = makeSvgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'><rect width='400' height='300' fill='#fef9c3'/><circle cx='200' cy='160' r='70' fill='#fb923c'/><polygon points='140,120 155,70 185,110' fill='#fb923c'/><polygon points='260,120 245,70 215,110' fill='#fb923c'/><circle cx='178' cy='150' r='8' fill='#090d1a'/><circle cx='222' cy='150' r='8' fill='#090d1a'/><path d='M180 185 Q200 205 220 185' stroke='#090d1a' stroke-width='5' fill='none'/></svg>");
+
+    const posts = [
+      { id: "b1", accountId: "admin", text: "Pizza night is at 6:30 PM! Vote with your favorite reaction below.", hasPicture: false, pictureGone: false, drawingId: null, reactions: [{ accountId: "kid2", emoji: "🎉" }, { accountId: "kid3", emoji: "👍" }], createdAt: now - 120000 },
+      { id: "b2", accountId: "kid2", text: "Wide photo from the park!", hasPicture: true, pictureGone: false, drawingId: null, reactions: [{ accountId: "kid1", emoji: "❤️" }], createdAt: now - 600000 },
+      { id: "b3", accountId: "kid3", text: "Tall star drawing test", hasPicture: true, pictureGone: false, drawingId: "d2", reactions: [], createdAt: now - 1200000 },
+      { id: "b4", accountId: "kid1", text: "Unshared drawing frame example:", hasPicture: true, pictureGone: true, drawingId: "deleted_d", reactions: [], createdAt: now - 1800000 },
+      { id: "b5", accountId: "admin", text: "Long note test: " + "We are planning a backyard campout this Saturday with s'mores, flashlights, and stargazing! Bring your warm hoodies, a pillow, and a book for the tent. Let me know which snacks you want on the board. ".repeat(5) + "<b>Literal HTML check</b>", hasPicture: false, pictureGone: false, drawingId: null, reactions: [], createdAt: now - 2400000 },
+    ];
+    return { posts, drawings, rev: 5, hasUnread: true };
+  }
+
+  pretend.state = makePretendBoardState();
+
+  function pretendLotsPosts() {
+    const now = Date.now() - 100000;
+    const out = [];
+    for (let i = 0; i < 38; i++) {
+      const who = i % 3 === 0 ? "admin" : i % 3 === 1 ? "kid2" : "kid1";
+      out.push({
+        id: "lot_b_" + i,
+        accountId: who,
+        text: "Board note #" + (38 - i) + " — smooth scrolling under the street lamp! 📌",
+        hasPicture: false,
+        pictureGone: false,
+        drawingId: null,
+        reactions: i % 4 === 0 ? [{ accountId: "kid3", emoji: "👍" }] : [],
+        createdAt: now - i * 60000,
+      });
+    }
+    return out;
+  }
+
+  const street = {
+    me: { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" },
+    people: [
+      { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue", isActive: true },
+      { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green", isActive: true },
+      { id: "kid2", role: "kid", displayName: "Kid 2", avatar: "cat", color: "purple", isActive: true },
+      { id: "kid3", role: "kid", displayName: "Kid 3", avatar: "star", color: "orange", isActive: true },
+    ],
+    features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    start: null,
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 1200 : 180));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      if (pretend.featureOff || !this.features.board) {
+        return { status: 403, body: { ok: false, code: "FEATURE_OFF", message: "Family Board is closed right now." } };
+      }
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Nothing pretend for " + method + " " + path } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    async send(method, path, blob) {
+      return this.ask(method, path, blob);
+    },
+    link(path) {
+      return pretend.links[path] ?? "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80'><rect width='80' height='80' fill='%2378350f'/></svg>";
+    },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id_" + Math.random().toString(36).slice(2) + Date.now().toString(36); },
+    face(name) { return { fox:"🦊", owl:"🦉", panda:"🐼", lion:"🦁", dragon:"🐲", unicorn:"🦄", rocket:"🚀", star:"⭐", cat:"🐱", bear:"🐻", frog:"🐸" }[name] ?? "🏠"; },
+    keep(name, value) {
+      const key = (this.me?.id ?? "nobody") + ":" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem((this.me?.id ?? "nobody") + ":" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave(why) {
+      backs.length = 0;
+      PLACE.close();
+      document.getElementById("place").textContent = why === "closed" ? "That's closed right now" : "(back on the street)";
+    },
+    meChanged(account) { Object.assign(this.me, account); const p = this.people.find((x) => x.id === account.id); if (p) Object.assign(p, account); },
+  };
+
+  pretend.answers["GET /board"] = (body, path) => {
+    const params = new URLSearchParams(path.split("?")[1] || "");
+    const revParam = params.has("rev") ? Number(params.get("rev")) : null;
+    const before = params.has("before") ? Number(params.get("before")) : null;
+    if (pretend.empty) return { status: 200, body: { ok: true, changed: true, posts: [], rev: 0 } };
+    const all = pretend.lots
+      ? [...pretend.state.posts.filter((p) => !p.id.startsWith("b") || Number(p.id.slice(1)) > 5), ...pretendLotsPosts()]
+      : pretend.state.posts;
+    all.sort((a, b) => b.createdAt - a.createdAt);
+    if (before !== null) {
+      return { status: 200, body: { ok: true, posts: all.filter((p) => p.createdAt < before).slice(0, 30) } };
+    }
+    if (revParam !== null && revParam === pretend.state.rev) {
+      return { status: 200, body: { ok: true, changed: false } };
+    }
+    return { status: 200, body: { ok: true, changed: true, posts: all.slice(0, 30), rev: pretend.state.rev } };
+  };
+
+  pretend.answers["POST /board"] = async (body, path) => {
+    const isBlob = typeof Blob !== "undefined" && body instanceof Blob;
+    if (isBlob) {
+      const params = new URLSearchParams(path.split("?")[1] || "");
+      const id = params.get("id") || street.newId();
+      const text = params.get("text") || "";
+      if ([...text].length > 1000) {
+        return { status: 400, body: { ok: false, code: "INVALID_TEXT", message: "Keep your note under 1,000 characters." } };
+      }
+      const existing = pretend.state.posts.find((p) => p.id === id);
+      if (existing) return { status: 200, body: { ok: true, post: existing } };
+      if (body.size > 5 * 1024 * 1024) {
+        return { status: 413, body: { ok: false, code: "FILE_TOO_LARGE", message: "That picture is too big. Try another one." } };
+      }
+      const url = URL.createObjectURL(body);
+      pretend.links["/board/" + id + "/picture"] = url;
+      const post = { id, accountId: street.me.id, text, hasPicture: true, pictureGone: false, drawingId: null, reactions: [], createdAt: Date.now() };
+      pretend.state.posts.unshift(post);
+      pretend.state.rev++;
+      return { status: 200, body: { ok: true, post } };
+    }
+
+    const id = body?.id || street.newId();
+    const text = typeof body?.text === "string" ? body.text : "";
+    const drawingId = body?.drawingId || null;
+    if (!drawingId && !text.trim()) {
+      return { status: 400, body: { ok: false, code: "INVALID_POST", message: "Write something or add a picture." } };
+    }
+    if ([...text].length > 1000) {
+      return { status: 400, body: { ok: false, code: "INVALID_TEXT", message: "Keep your note under 1,000 characters." } };
+    }
+    const existing = pretend.state.posts.find((p) => p.id === id);
+    if (existing) return { status: 200, body: { ok: true, post: existing } };
+    if (drawingId) {
+      const d = pretend.state.drawings.find((x) => x.id === drawingId);
+      if (!d || d.accountId !== street.me.id) {
+        return { status: 403, body: { ok: false, code: "NOT_YOUR_DRAWING", message: "You can only pin your own drawings." } };
+      }
+      d.isShared = true;
+      pretend.links["/board/" + id + "/picture"] = pretend.links["/drawings/" + drawingId + "/picture"];
+    }
+    const post = { id, accountId: street.me.id, text, hasPicture: Boolean(drawingId), pictureGone: false, drawingId, reactions: [], createdAt: Date.now() };
+    pretend.state.posts.unshift(post);
+    pretend.state.rev++;
+    return { status: 200, body: { ok: true, post } };
+  };
+
+  pretend.answers["PUT /board/:id/reaction"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    const post = pretend.state.posts.find((p) => p.id === id);
+    if (!post) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "That post is gone." } };
+    post.reactions = (post.reactions || []).filter((r) => r.accountId !== street.me.id);
+    if (body?.emoji) post.reactions.push({ accountId: street.me.id, emoji: body.emoji });
+    pretend.state.rev++;
+    return { status: 200, body: { ok: true, post } };
+  };
+
+  pretend.answers["DELETE /board/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    const idx = pretend.state.posts.findIndex((p) => p.id === id);
+    if (idx < 0) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "That post is gone." } };
+    const p = pretend.state.posts[idx];
+    if (p.accountId !== street.me.id && street.me.role !== "admin") {
+      return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "You can't take that down." } };
+    }
+    pretend.state.posts.splice(idx, 1);
+    pretend.state.rev++;
+    return { status: 200, body: { ok: true } };
+  };
+
+  pretend.answers["POST /board/read"] = () => {
+    pretend.state.hasUnread = false;
+    return { status: 200, body: { ok: true } };
+  };
+
+  pretend.answers["GET /drawings"] = () => {
+    if (pretend.noDrawings) return { status: 200, body: { ok: true, drawings: [] } };
+    return { status: 200, body: { ok: true, drawings: pretend.state.drawings.filter((d) => d.accountId === street.me.id) } };
+  };
+
+  function renderTestPanel() {
+    const panel = document.getElementById("test-panel");
+    panel.innerHTML = "";
+    const toggles = [
+      { key: "offline", label: "No internet" },
+      { key: "slow", label: "Slow internet" },
+      { key: "empty", label: "Nothing yet" },
+      { key: "lots", label: "Lots (38 posts)" },
+      { key: "featureOff", label: "Board off" },
+      { key: "drawingsOff", label: "Drawings off" },
+      { key: "noDrawings", label: "No drawings" },
+    ];
+    toggles.forEach((t) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = (pretend[t.key] ? "● " : "○ ") + t.label;
+      b.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;" + (pretend[t.key] ? "border-color:#facc15;color:#facc15;" : "");
+      b.onclick = () => {
+        pretend[t.key] = !pretend[t.key];
+        if (t.key === "featureOff") street.features.board = !pretend.featureOff;
+        if (t.key === "drawingsOff") street.features.drawings = !pretend.drawingsOff;
+        renderTestPanel();
+      };
+      panel.appendChild(b);
+    });
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.textContent = "Switch: " + (street.me.id === "kid1" ? "Admin" : "Kid 1");
+    sw.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;border-color:#38bdf8;";
+    sw.onclick = () => {
+      backs.length = 0;
+      PLACE.close();
+      street.me = street.me.id === "kid1"
+        ? { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue" }
+        : { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" };
+      street.title(PLACE.title);
+      PLACE.open(document.getElementById("place"), street);
+      renderTestPanel();
+    };
+    panel.appendChild(sw);
+
+    const addRemote = document.createElement("button");
+    addRemote.type = "button";
+    addRemote.textContent = "+ Remote note";
+    addRemote.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;border-color:#4ade80;";
+    addRemote.onclick = () => {
+      pretend.state.posts.unshift({
+        id: "rem_" + street.newId(),
+        accountId: "kid2",
+        text: "Just pinned from another phone! " + new Date().toLocaleTimeString(),
+        hasPicture: false, pictureGone: false, drawingId: null, reactions: [], createdAt: Date.now(),
+      });
+      pretend.state.rev++;
+    };
+    panel.appendChild(addRemote);
+  }
+
+  document.getElementById("test-toggle").onclick = () => {
+    const p = document.getElementById("test-panel");
+    p.hidden = !p.hidden;
+    if (!p.hidden) renderTestPanel();
+  };
+
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+  const PLACE = {
+    id: "board",
+    title: "Family Board",
+    _state: null,
+
+    open(box, street) {
+      this.close();
+
+      const COLOR_MAP = {
+        blue:   { wall: "#2563eb", roof: "#1e3a8a", neon: "#38bdf8", pale: "#dbeafe" },
+        green:  { wall: "#16a34a", roof: "#14532d", neon: "#4ade80", pale: "#dcfce7" },
+        purple: { wall: "#7c3aed", roof: "#4c1d95", neon: "#c084fc", pale: "#f3e8ff" },
+        orange: { wall: "#ea580c", roof: "#7c2d12", neon: "#fb923c", pale: "#ffedd5" },
+        pink:   { wall: "#db2777", roof: "#831843", neon: "#f472b6", pale: "#fce7f3" },
+        red:    { wall: "#dc2626", roof: "#7f1d1d", neon: "#f87171", pale: "#fee2e2" },
+        teal:   { wall: "#0d9488", roof: "#134e4a", neon: "#2dd4bf", pale: "#ccfbf1" },
+        yellow: { wall: "#ca8a04", roof: "#713f12", neon: "#facc15", pale: "#fef9c3" },
+      };
+      const EMOJI_ROW = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
+      const MAX_CHARS = 1000;
+      const MAX_IMG_PX = 1600;
+      const MAX_IMG_BYTES = 5 * 1024 * 1024;
+      const POLL_MS = 8000;
+      const DRAFT_KEY = "board:draft";
+      const PENDING_KEY = "board:pending"; // a post that hasn't made it to the server yet
+
+      const state = {
+        alive: true,
+        box,
+        street,
+        root: null,
+        posts: [],
+        rev: null,
+        hasOlder: false,
+        loadingOlder: false,
+        newPostsWaiting: false,
+        pollTimer: null,
+        polling: false,
+        pendingPost: null, // { id, text, drawingId, blob, previewUrl, error }
+        gen: 0,
+        onVis: null,
+      };
+      this._state = state;
+
+      box.innerHTML = "";
+      const root = document.createElement("div");
+      root.id = "place-board";
+      const style = document.createElement("style");
+      style.textContent = `
+        #place-board {
+          flex: 1;
+          min-height: 0;
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          background:
+            radial-gradient(ellipse at 50% 0%, rgba(254, 240, 138, .25), transparent 52%),
+            radial-gradient(circle at 20% 30%, rgba(250, 204, 21, .08), transparent 40%),
+            linear-gradient(180deg, #3b1c07 0%, #5c2b0a 35%, #4a2208 100%);
+          border: 2px solid #facc15;
+          border-radius: 18px 18px 0 0;
+          box-shadow: 0 0 24px rgba(250, 204, 21, .2) inset;
+          color: #f8fafc;
+          font: 16px/1.38 system-ui, sans-serif;
+          overflow: hidden;
+          position: relative;
+        }
+        #place-board * { box-sizing: border-box; }
+        #place-board button {
+          font: 600 16px system-ui, sans-serif;
+          min-height: 48px;
+          min-width: 48px;
+          border-radius: 14px;
+          border: 1.5px solid rgba(255, 255, 255, .2);
+          background: #090d1a;
+          color: #f8fafc;
+          padding: 10px 14px;
+          cursor: pointer;
+        }
+        #place-board button:disabled { opacity: .55; cursor: default; }
+        #place-board .board-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 10px 12px;
+          background: rgba(9, 13, 26, .92);
+          border-bottom: 1.5px solid rgba(250, 204, 21, .5);
+          flex-shrink: 0;
+        }
+        #place-board .board-lamp {
+          color: #fef08a;
+          font-weight: 800;
+          text-shadow: 0 0 10px rgba(250, 204, 21, .8);
+        }
+        #place-board .pin-cta {
+          background: #ca8a04;
+          border-color: #fef08a;
+          color: #090d1a;
+          font-weight: 800;
+          padding: 8px 14px;
+        }
+        #place-board .new-pill {
+          position: absolute;
+          top: 76px;
+          left: 50%;
+          transform: translateX(-50%);
+          z-index: 20;
+          background: #facc15;
+          color: #090d1a;
+          border: 2px solid #fff;
+          border-radius: 99px;
+          font-weight: 800;
+          box-shadow: 0 4px 16px rgba(0,0,0,.45);
+          padding: 8px 16px;
+          white-space: nowrap;
+        }
+        #place-board .board-scroll {
+          flex: 1;
+          min-height: 0;
+          overflow-y: auto;
+          overflow-x: hidden;
+          -webkit-overflow-scrolling: touch;
+          padding: 14px 12px 24px;
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+        }
+        #place-board .pending-strip {
+          background: rgba(127, 29, 29, .95);
+          border: 1.5px solid #f87171;
+          border-radius: 14px;
+          padding: 10px 12px;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          font-size: 15px;
+        }
+        #place-board .pending-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        #place-board .pending-actions button { min-height: 44px; font-size: 15px; flex: 1; }
+        #place-board .note-card {
+          position: relative;
+          background: var(--n-bg, #fef9c3);
+          color: #0f172a;
+          border-radius: 8px;
+          padding: 18px 14px 12px;
+          box-shadow: 0 6px 14px rgba(0,0,0,.38);
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          border: 2px solid rgba(15, 23, 42, .12);
+          transform: rotate(var(--tilt, 0deg));
+        }
+        #place-board .note-pin {
+          position: absolute;
+          top: -9px;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          background: radial-gradient(circle at 35% 35%, #fca5a5, #b91c1c);
+          border: 2px solid #090d1a;
+          box-shadow: 0 2px 4px rgba(0,0,0,.5);
+        }
+        #place-board .note-head {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          min-width: 0;
+        }
+        #place-board .note-face { font-size: 22px; flex-shrink: 0; }
+        #place-board .note-who {
+          flex: 1;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+        }
+        #place-board .note-name { font-weight: 800; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #place-board .note-time { font-size: 12px; color: #334155; }
+        #place-board .note-del {
+          min-height: 40px;
+          min-width: 40px;
+          padding: 4px 10px;
+          font-size: 15px;
+          background: rgba(15, 23, 42, .12);
+          color: #0f172a;
+          border-color: rgba(15, 23, 42, .25);
+        }
+        #place-board .note-text {
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+          word-break: break-word;
+          font-size: 16px;
+          line-height: 1.4;
+          text-align: left;
+          background: transparent;
+          border: none;
+          padding: 0;
+          min-height: 0;
+          color: #0f172a;
+        }
+        #place-board .note-more {
+          color: #1d4ed8;
+          font-weight: 700;
+          font-size: 14px;
+          margin-top: 2px;
+        }
+        #place-board .note-pic-btn {
+          width: 100%;
+          padding: 0;
+          background: #0f172a;
+          border: 3px solid #fff;
+          border-radius: 8px;
+          overflow: hidden;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          min-height: 120px;
+          max-height: 280px;
+        }
+        #place-board .note-pic {
+          width: 100%;
+          height: auto;
+          max-height: 274px;
+          object-fit: contain;
+          display: block;
+        }
+        #place-board .empty-frame {
+          width: 100%;
+          min-height: 110px;
+          border: 2.5px dashed rgba(15, 23, 42, .38);
+          border-radius: 8px;
+          background: rgba(15, 23, 42, .07);
+          color: #334155;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          padding: 14px;
+          font-size: 14px;
+          font-weight: 700;
+          text-align: center;
+        }
+        #place-board .note-rx {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          align-items: center;
+        }
+        #place-board .rx-btn {
+          min-height: 38px;
+          min-width: 0;
+          padding: 4px 10px;
+          font-size: 15px;
+          border-radius: 99px;
+          background: rgba(255, 255, 255, .75);
+          color: #0f172a;
+          border: 1.5px solid rgba(15, 23, 42, .18);
+        }
+        #place-board .rx-btn.mine { background: #0f172a; color: #fef08a; border-color: #facc15; }
+        #place-board .state-card {
+          margin: auto 0;
+          padding: 24px 16px;
+          text-align: center;
+          background: rgba(9, 13, 26, .88);
+          border: 2px dashed rgba(250, 204, 21, .6);
+          border-radius: 18px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 12px;
+        }
+        #place-board .state-emoji { font-size: 40px; }
+        #place-board .modal-backdrop {
+          position: absolute;
+          inset: 0;
+          background: rgba(5, 9, 20, .86);
+          z-index: 40;
+          display: flex;
+          align-items: flex-end;
+          justify-content: center;
+          padding: 10px;
+        }
+        #place-board .modal-backdrop.center { align-items: center; }
+        #place-board .modal-sheet {
+          width: 100%;
+          max-width: 490px;
+          max-height: 92%;
+          overflow-y: auto;
+          background: #090d1a;
+          border: 2px solid #facc15;
+          border-radius: 20px;
+          padding: 16px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          color: #f8fafc;
+        }
+        #place-board .modal-title { font-size: 18px; font-weight: 800; color: #fef08a; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        #place-board .composer-text {
+          width: 100%;
+          min-height: 110px;
+          border-radius: 14px;
+          border: 1.5px solid rgba(250, 204, 21, .55);
+          background: #0f172a;
+          color: #f8fafc;
+          font: 16px/1.4 system-ui, sans-serif;
+          padding: 10px 12px;
+          resize: vertical;
+        }
+        #place-board .composer-row { display: flex; gap: 8px; flex-wrap: wrap; }
+        #place-board .composer-row button { flex: 1; }
+        #place-board .drawing-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+        #place-board .drawing-pick {
+          padding: 8px;
+          background: #0f172a;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          align-items: center;
+        }
+        #place-board .drawing-pick img { width: 100%; height: 92px; object-fit: contain; border-radius: 8px; background: #fff; }
+        #place-board .drawing-pick.sel { border-color: #facc15; background: rgba(250, 204, 21, .18); }
+        #place-board .warn-box { background: rgba(120, 53, 15, .55); border: 1.5px solid #facc15; border-radius: 12px; padding: 10px 12px; font-size: 14px; color: #fef08a; }
+        #place-board .err-box { color: #fca5a5; font-size: 14px; font-weight: 700; }
+        #place-board .zoom-img { max-width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px; background: #000; display: block; margin: 0 auto; }
+        #place-board .emoji-pick-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+        #place-board .emoji-pick-row button { min-width: 0; font-size: 24px; padding: 4px; }
+        #place-board .danger-btn { background: #7f1d1d; border-color: #f87171; color: #fff; }
+        #place-board .go-btn { background: #facc15; border-color: #fef08a; color: #090d1a; font-weight: 800; }
+      `;
+      root.appendChild(style);
+      box.appendChild(root);
+      state.root = root;
+
+      function personById(id) {
+        return street.people.find((p) => p.id === id) ?? { id, displayName: "Someone", avatar: "star", color: "yellow" };
+      }
+      function paletteFor(color) { return COLOR_MAP[color] ?? COLOR_MAP.yellow; }
+      function fmtTime(ms) {
+        if (!ms) return "";
+        const d = new Date(ms);
+        return d.toLocaleDateString([], { month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      }
+      function tiltFor(id) {
+        let h = 0;
+        for (let i = 0; i < (id || "").length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+        return ((Math.abs(h) % 5) - 2) * 0.55; // subtle -1.1deg to +1.1deg
+      }
+      function upsertPosts(incoming) {
+        const byId = new Map(state.posts.map((p) => [p.id, p]));
+        incoming.forEach((p) => byId.set(p.id, p));
+        state.posts = Array.from(byId.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      }
+      function handleCommonError(res) {
+        if (!state.alive) return true;
+        const code = res?.body?.code;
+        if (code === "NOT_LOGGED_IN" || code === "ACCOUNT_OFF") { stopPolling(); return true; }
+        if (code === "FEATURE_OFF") { stopPolling(); street.leave("closed"); return true; }
+        return false;
+      }
+      function stopPolling() { if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; } }
+      function startPolling() {
+        stopPolling();
+        state.pollTimer = setInterval(() => {
+          if (!state.alive || document.hidden) return;
+          pollBoard(true);
+        }, POLL_MS);
+      }
+
+      // Header + scroll container
+      const head = document.createElement("div");
+      head.className = "board-head";
+      const lamp = document.createElement("span");
+      lamp.className = "board-lamp";
+      lamp.textContent = "📌 Cork Board";
+      const pinBtn = document.createElement("button");
+      pinBtn.type = "button";
+      pinBtn.className = "pin-cta";
+      pinBtn.textContent = "➕ Pin something";
+      pinBtn.onclick = () => openPinComposer();
+      head.append(lamp, pinBtn);
+
+      const scroll = document.createElement("div");
+      scroll.className = "board-scroll";
+      scroll.id = "board-scroll";
+      root.append(head, scroll);
+
+      state.onVis = () => {
+        if (!state.alive) return;
+        if (!document.hidden) {
+          // Leave rev off when coming back to the page so unshared/deleted drawings refresh
+          pollBoard(false);
+        }
+      };
+      document.addEventListener("visibilitychange", state.onVis);
+
+      function renderState(kind, message) {
+        scroll.innerHTML = "";
+        const card = document.createElement("div");
+        card.className = "state-card";
+        const em = document.createElement("div");
+        em.className = "state-emoji";
+        const txt = document.createElement("div");
+        if (kind === "loading") {
+          em.textContent = "📌";
+          txt.textContent = "Checking the cork board…";
+          card.append(em, txt);
+        } else if (kind === "broken") {
+          em.textContent = "📡";
+          txt.textContent = message || "Couldn't load the board right now.";
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.textContent = "🔄 Try again";
+          retry.onclick = () => { renderState("loading"); pollBoard(false); };
+          card.append(em, txt, retry);
+        }
+        scroll.appendChild(card);
+      }
+
+      async function pollBoard(useRev) {
+        if (!state.alive || state.polling || document.hidden) return;
+        state.polling = true;
+        const myGen = state.gen;
+        try {
+          const url = useRev && state.rev !== null ? "/board?rev=" + encodeURIComponent(state.rev) : "/board";
+          const res = await street.ask("GET", url);
+          if (!state.alive || state.gen !== myGen) return;
+          if (handleCommonError(res)) return;
+          if (!res.body?.ok) {
+            if (!state.posts.length) renderState("broken", res.body?.message);
+            return;
+          }
+          if (res.body.changed === false) return;
+          const prevIds = new Set(state.posts.map((p) => p.id));
+          const incoming = res.body.posts ?? [];
+          state.rev = typeof res.body.rev === "number" ? res.body.rev : state.rev;
+          if (!useRev) {
+            state.posts = [...incoming].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            state.hasOlder = incoming.length >= 30;
+          } else {
+            const addedNew = incoming.some((p) => !prevIds.has(p.id));
+            // Keep older already-loaded posts, replace/merge newest 30 and drop deleted ones among top 30
+            const oldestIncoming = incoming.length ? Math.min(...incoming.map((p) => p.createdAt || 0)) : Infinity;
+            // Fewer than 30 back means that's every post there is.
+            const keptOlder = incoming.length < 30 ? [] : state.posts.filter((p) => (p.createdAt || 0) < oldestIncoming);
+            state.posts = [...incoming, ...keptOlder].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            if (addedNew && scroll.scrollTop > 120) {
+              state.newPostsWaiting = true;
+              renderPosts(true);
+              return;
+            }
+          }
+          renderPosts(scroll.scrollTop > 120);
+        } catch {
+          if (!state.alive || state.gen !== myGen) return;
+          if (!state.posts.length) renderState("broken", "No signal right now. Try again!");
+        } finally {
+          state.polling = false;
+        }
+      }
+
+      async function loadOlder() {
+        if (state.loadingOlder || !state.hasOlder || !state.posts.length) return;
+        state.loadingOlder = true;
+        renderPosts(true);
+        const oldest = state.posts[state.posts.length - 1].createdAt;
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("GET", "/board?before=" + encodeURIComponent(oldest));
+          if (!state.alive || state.gen !== myGen) return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok) {
+            const more = res.body.posts ?? [];
+            state.hasOlder = more.length >= 30;
+            upsertPosts(more);
+          }
+        } catch {
+          // keep button for retry
+        } finally {
+          state.loadingOlder = false;
+          renderPosts(true);
+        }
+      }
+
+      function renderPosts(keepScroll) {
+        const prevTop = scroll.scrollTop;
+        scroll.innerHTML = "";
+        const oldPill = root.querySelector("#board-new-pill");
+        if (oldPill) oldPill.remove();
+
+        if (state.newPostsWaiting) {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "new-pill";
+          pill.id = "board-new-pill";
+          pill.textContent = "⬆️ New posts";
+          pill.onclick = () => {
+            state.newPostsWaiting = false;
+            pill.remove();
+            scroll.scrollTo({ top: 0, behavior: "smooth" });
+          };
+          root.appendChild(pill);
+        }
+
+        if (state.pendingPost) {
+          const boxP = document.createElement("div");
+          boxP.className = "pending-strip";
+          const txt = document.createElement("div");
+          txt.textContent = "Not pinned yet: " + (state.pendingPost.error || "No internet");
+          const acts = document.createElement("div");
+          acts.className = "pending-actions";
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.textContent = "🔄 Try again";
+          retry.onclick = () => submitPost(state.pendingPost);
+          const drop = document.createElement("button");
+          drop.type = "button";
+          drop.textContent = "🗑️ Throw away";
+          drop.onclick = () => { state.pendingPost = null; street.keep(PENDING_KEY, null); renderPosts(true); };
+          acts.append(retry, drop);
+          boxP.append(txt, acts);
+          scroll.appendChild(boxP);
+        }
+
+        if (!state.posts.length) {
+          const card = document.createElement("div");
+          card.className = "state-card";
+          const em = document.createElement("div");
+          em.className = "state-emoji";
+          em.textContent = "✨";
+          const txt = document.createElement("div");
+          txt.textContent = "The cork board is empty! Pin the first note, photo, or drawing.";
+          const cta = document.createElement("button");
+          cta.type = "button";
+          cta.className = "pin-cta";
+          cta.textContent = "➕ Pin something";
+          cta.onclick = () => openPinComposer();
+          card.append(em, txt, cta);
+          scroll.appendChild(card);
+          return;
+        }
+
+        for (const post of state.posts) {
+          const author = personById(post.accountId);
+          const pal = paletteFor(author.color);
+          const card = document.createElement("article");
+          card.className = "note-card";
+          card.style.setProperty("--n-bg", pal.pale);
+          card.style.setProperty("--tilt", tiltFor(post.id) + "deg");
+
+          const pin = document.createElement("div");
+          pin.className = "note-pin";
+          card.appendChild(pin);
+
+          const nh = document.createElement("div");
+          nh.className = "note-head";
+          const nf = document.createElement("span");
+          nf.className = "note-face";
+          nf.textContent = street.face(author.avatar);
+          const nw = document.createElement("div");
+          nw.className = "note-who";
+          const nm = document.createElement("span");
+          nm.className = "note-name";
+          nm.textContent = author.displayName;
+          const nt = document.createElement("span");
+          nt.className = "note-time";
+          nt.textContent = fmtTime(post.createdAt);
+          nw.append(nm, nt);
+          nh.append(nf, nw);
+
+          if (post.accountId === street.me.id || street.me.role === "admin") {
+            const del = document.createElement("button");
+            del.type = "button";
+            del.className = "note-del";
+            del.setAttribute("aria-label", "Delete post");
+            del.textContent = "🗑️";
+            del.onclick = () => openConfirmDelete(post);
+            nh.appendChild(del);
+          }
+          card.appendChild(nh);
+
+          if (post.text) {
+            const chars = [...post.text];
+            if (chars.length > 220) {
+              const tBtn = document.createElement("button");
+              tBtn.type = "button";
+              tBtn.className = "note-text";
+              tBtn.textContent = chars.slice(0, 220).join("") + "…";
+              const more = document.createElement("div");
+              more.className = "note-more";
+              more.textContent = "Tap to read all";
+              tBtn.appendChild(more);
+              tBtn.onclick = () => openFullNote(post);
+              card.appendChild(tBtn);
+            } else {
+              const tDiv = document.createElement("div");
+              tDiv.className = "note-text";
+              tDiv.textContent = post.text;
+              card.appendChild(tDiv);
+            }
+          }
+
+          if (post.hasPicture) {
+            if (post.pictureGone) {
+              card.appendChild(makeEmptyFrame());
+            } else {
+              const picBtn = document.createElement("button");
+              picBtn.type = "button";
+              picBtn.className = "note-pic-btn";
+              const img = document.createElement("img");
+              img.className = "note-pic";
+              img.alt = post.text || "Pinned picture";
+              img.src = street.link("/board/" + encodeURIComponent(post.id) + "/picture");
+              img.onerror = () => {
+                picBtn.replaceWith(makeEmptyFrame());
+              };
+              picBtn.onclick = () => openZoom(img.src, post.text);
+              picBtn.appendChild(img);
+              card.appendChild(picBtn);
+            }
+          }
+
+          // Reactions (list shape in Board!)
+          const rxBar = document.createElement("div");
+          rxBar.className = "note-rx";
+          const counts = new Map();
+          let myEmoji = null;
+          for (const r of (post.reactions || [])) {
+            if (r.accountId === street.me.id) myEmoji = r.emoji;
+            counts.set(r.emoji, (counts.get(r.emoji) || 0) + 1);
+          }
+          for (const [em, ct] of counts.entries()) {
+            const rb = document.createElement("button");
+            rb.type = "button";
+            rb.className = "rx-btn" + (myEmoji === em ? " mine" : "");
+            rb.textContent = em + " " + ct;
+            rb.onclick = () => toggleReaction(post, em);
+            rxBar.appendChild(rb);
+          }
+          const addRx = document.createElement("button");
+          addRx.type = "button";
+          addRx.className = "rx-btn";
+          addRx.textContent = myEmoji ? myEmoji + " +" : "😊 +";
+          addRx.setAttribute("aria-label", "React to post");
+          addRx.onclick = () => openReactionPicker(post, myEmoji);
+          rxBar.appendChild(addRx);
+          card.appendChild(rxBar);
+
+          scroll.appendChild(card);
+        }
+
+        if (state.hasOlder) {
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.disabled = state.loadingOlder;
+          moreBtn.textContent = state.loadingOlder ? "Loading older…" : "⬇️ Load older notes";
+          moreBtn.onclick = loadOlder;
+          scroll.appendChild(moreBtn);
+        }
+
+        if (keepScroll) scroll.scrollTop = prevTop;
+      }
+
+      function makeEmptyFrame() {
+        const f = document.createElement("div");
+        f.className = "empty-frame";
+        f.textContent = "🖼️ Picture isn't here anymore";
+        return f;
+      }
+
+      function closeModals() {
+        const old = root.querySelector("#board-modal");
+        if (old) old.remove();
+      }
+
+      function showModal(builder, center = false) {
+        closeModals();
+        const bd = document.createElement("div");
+        bd.className = "modal-backdrop" + (center ? " center" : "");
+        bd.id = "board-modal";
+        bd.onclick = (e) => { if (e.target === bd) closeModals(); };
+        const sheet = document.createElement("div");
+        sheet.className = "modal-sheet";
+        builder(sheet, closeModals);
+        bd.appendChild(sheet);
+        root.appendChild(bd);
+      }
+
+      function openFullNote(post) {
+        const a = personById(post.accountId);
+        showModal((sheet, close) => {
+          const t = document.createElement("div");
+          t.className = "modal-title";
+          t.textContent = street.face(a.avatar) + " " + a.displayName;
+          const body = document.createElement("div");
+          body.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.45;";
+          body.textContent = post.text;
+          const ok = document.createElement("button");
+          ok.type = "button";
+          ok.textContent = "Close";
+          ok.onclick = close;
+          sheet.append(t, body, ok);
+        }, true);
+      }
+
+      function openZoom(src, caption) {
+        showModal((sheet, close) => {
+          const img = document.createElement("img");
+          img.className = "zoom-img";
+          img.src = src;
+          img.alt = caption || "Picture";
+          sheet.appendChild(img);
+          if (caption) {
+            const c = document.createElement("div");
+            c.style.cssText = "white-space:pre-wrap;font-size:15px;";
+            c.textContent = caption;
+            sheet.appendChild(c);
+          }
+          const ok = document.createElement("button");
+          ok.type = "button";
+          ok.textContent = "Close";
+          ok.onclick = close;
+          sheet.appendChild(ok);
+        }, true);
+      }
+
+      function openReactionPicker(post, myEmoji) {
+        showModal((sheet, close) => {
+          const t = document.createElement("div");
+          t.className = "modal-title";
+          t.textContent = "Pick a reaction";
+          const row = document.createElement("div");
+          row.className = "emoji-pick-row";
+          EMOJI_ROW.forEach((em) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = em;
+            if (myEmoji === em) b.style.borderColor = "#facc15";
+            b.onclick = () => { close(); toggleReaction(post, em); };
+            row.appendChild(b);
+          });
+          const cancel = document.createElement("button");
+          cancel.type = "button";
+          cancel.textContent = "Cancel";
+          cancel.onclick = close;
+          sheet.append(t, row, cancel);
+        });
+      }
+
+      async function toggleReaction(post, emoji) {
+        const myCurrent = (post.reactions || []).find((r) => r.accountId === street.me.id)?.emoji ?? null;
+        const nextEmoji = myCurrent === emoji ? null : emoji;
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("PUT", "/board/" + encodeURIComponent(post.id) + "/reaction", { emoji: nextEmoji });
+          if (!state.alive || state.gen !== myGen) return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok && res.body.post) {
+            upsertPosts([res.body.post]);
+            renderPosts(true);
+          } else if (res.body?.code === "NOT_FOUND") {
+            state.posts = state.posts.filter((p) => p.id !== post.id);
+            renderPosts(true);
+          }
+        } catch {}
+      }
+
+      function openConfirmDelete(post) {
+        showModal((sheet, close) => {
+          const t = document.createElement("div");
+          t.className = "modal-title";
+          t.textContent = "Take this down?";
+          const p = document.createElement("div");
+          p.textContent = "This takes it down for everybody.";
+          const row = document.createElement("div");
+          row.className = "composer-row";
+          const yes = document.createElement("button");
+          yes.type = "button";
+          yes.className = "danger-btn";
+          yes.textContent = "🗑️ Take it down";
+          yes.onclick = async () => {
+            close();
+            try {
+              const res = await street.ask("DELETE", "/board/" + encodeURIComponent(post.id));
+              if (!state.alive) return;
+              if (handleCommonError(res)) return;
+              if (res.body?.ok || res.body?.code === "NOT_FOUND") {
+                state.posts = state.posts.filter((x) => x.id !== post.id);
+                renderPosts(true);
+              }
+            } catch {}
+          };
+          const no = document.createElement("button");
+          no.type = "button";
+          no.textContent = "Cancel";
+          no.onclick = close;
+          row.append(yes, no);
+          sheet.append(t, p, row);
+        }, true);
+      }
+
+      async function shrinkImage(file) {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, MAX_IMG_PX / Math.max(bitmap.width, bitmap.height));
+        const w = Math.max(1, Math.round(bitmap.width * scale));
+        const h = Math.max(1, Math.round(bitmap.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        bitmap.close?.();
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+        if (!blob) throw new Error("SHRINK_FAIL");
+        return blob;
+      }
+
+      function openPinComposer() {
+        let selectedBlob = null;
+        let selectedPreview = null;
+        let selectedDrawingId = null;
+        let errText = "";
+        let drawingsLoaded = false;
+        let drawingsList = [];
+
+        showModal((sheet, close) => {
+          const t = document.createElement("div");
+          t.className = "modal-title";
+          t.textContent = "📌 Pin something";
+
+          const ta = document.createElement("textarea");
+          ta.className = "composer-text";
+          ta.placeholder = "Write a note for the family…";
+          ta.value = street.kept(DRAFT_KEY) || "";
+          ta.addEventListener("input", () => {
+            const arr = [...ta.value];
+            if (arr.length > MAX_CHARS) ta.value = arr.slice(0, MAX_CHARS).join("");
+            street.keep(DRAFT_KEY, ta.value ? ta.value : null);
+          });
+
+          const fileInput = document.createElement("input");
+          fileInput.type = "file";
+          fileInput.accept = "image/*";
+          fileInput.hidden = true;
+
+          const previewBox = document.createElement("div");
+          const pickerBox = document.createElement("div");
+          const errBox = document.createElement("div");
+          errBox.className = "err-box";
+
+          function refreshPreview() {
+            previewBox.innerHTML = "";
+            errBox.textContent = errText;
+            if (selectedPreview) {
+              const img = document.createElement("img");
+              img.src = selectedPreview;
+              img.style.cssText = "width:100%;max-height:180px;object-fit:contain;border-radius:10px;background:#000;";
+              const rm = document.createElement("button");
+              rm.type = "button";
+              rm.textContent = "Remove photo";
+              rm.onclick = () => { selectedBlob = null; selectedPreview = null; refreshPreview(); };
+              previewBox.append(img, rm);
+            }
+            if (selectedDrawingId) {
+              const w = document.createElement("div");
+              w.className = "warn-box";
+              w.textContent = "Pinning this drawing shares it with the whole family.";
+              previewBox.appendChild(w);
+            }
+          }
+
+          fileInput.onchange = async () => {
+            const file = fileInput.files?.[0];
+            if (!file) return;
+            errText = "";
+            try {
+              const shrunk = await shrinkImage(file);
+              if (shrunk.size > MAX_IMG_BYTES) {
+                errText = "That picture is still too big. Pick a smaller one.";
+                refreshPreview();
+                return;
+              }
+              selectedBlob = shrunk;
+              selectedPreview = URL.createObjectURL(shrunk);
+              selectedDrawingId = null;
+              pickerBox.innerHTML = "";
+              refreshPreview();
+            } catch {
+              errText = "Couldn't read that picture. Try another one.";
+              refreshPreview();
+            }
+          };
+
+          const tools = document.createElement("div");
+          tools.className = "composer-row";
+          const photoBtn = document.createElement("button");
+          photoBtn.type = "button";
+          photoBtn.textContent = "📷 Add photo";
+          photoBtn.onclick = () => fileInput.click();
+          tools.appendChild(photoBtn);
+
+          if (street.features.drawings) {
+            const drawBtn = document.createElement("button");
+            drawBtn.type = "button";
+            drawBtn.textContent = "🎨 Pick drawing";
+            drawBtn.onclick = async () => {
+              pickerBox.innerHTML = "Loading drawings…";
+              try {
+                if (!drawingsLoaded) {
+                  const res = await street.ask("GET", "/drawings");
+                  if (!state.alive) return;
+                  if (handleCommonError(res)) return;
+                  drawingsList = res.body?.drawings ?? [];
+                  drawingsLoaded = true;
+                }
+                pickerBox.innerHTML = "";
+                if (!drawingsList.length) {
+                  const empty = document.createElement("div");
+                  empty.className = "warn-box";
+                  empty.textContent = "You don't have any drawings yet. Make one in Drawing first!";
+                  pickerBox.appendChild(empty);
+                  return;
+                }
+                const grid = document.createElement("div");
+                grid.className = "drawing-grid";
+                drawingsList.forEach((d) => {
+                  const b = document.createElement("button");
+                  b.type = "button";
+                  b.className = "drawing-pick" + (selectedDrawingId === d.id ? " sel" : "");
+                  const img = document.createElement("img");
+                  img.src = street.link("/drawings/" + encodeURIComponent(d.id) + "/picture");
+                  img.alt = d.title;
+                  const cap = document.createElement("span");
+                  cap.textContent = d.title;
+                  cap.style.cssText = "font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;";
+                  b.append(img, cap);
+                  b.onclick = () => {
+                    selectedDrawingId = selectedDrawingId === d.id ? null : d.id;
+                    selectedBlob = null;
+                    selectedPreview = null;
+                    grid.querySelectorAll(".drawing-pick").forEach((x) => x.classList.remove("sel"));
+                    if (selectedDrawingId === d.id) b.classList.add("sel");
+                    refreshPreview();
+                  };
+                  grid.appendChild(b);
+                });
+                pickerBox.appendChild(grid);
+              } catch {
+                pickerBox.textContent = "Couldn't load drawings right now.";
+              }
+            };
+            tools.appendChild(drawBtn);
+          }
+
+          const actions = document.createElement("div");
+          actions.className = "composer-row";
+          const postBtn = document.createElement("button");
+          postBtn.type = "button";
+          postBtn.className = "go-btn";
+          postBtn.textContent = "📌 Pin it!";
+          postBtn.onclick = async () => {
+            const text = ta.value;
+            if (!text.trim() && !selectedBlob && !selectedDrawingId) {
+              errText = "Write something or add a picture first.";
+              refreshPreview();
+              return;
+            }
+            const job = { id: street.newId(), text, drawingId: selectedDrawingId, blob: selectedBlob, error: null };
+            postBtn.disabled = true;
+            close();
+            await submitPost(job);
+          };
+          const cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.textContent = "Cancel";
+          cancelBtn.onclick = close;
+          actions.append(postBtn, cancelBtn);
+
+          sheet.append(t, ta, fileInput, tools, pickerBox, previewBox, errBox, actions);
+        });
+      }
+
+      async function submitPost(job) {
+        const myGen = state.gen;
+        state.pendingPost = null;
+        street.keep(PENDING_KEY, { id: job.id, text: job.text, drawingId: job.drawingId, hadPhoto: !!job.blob });
+        try {
+          let res;
+          if (job.blob) {
+            const q = "/board?id=" + encodeURIComponent(job.id) + "&text=" + encodeURIComponent(job.text || "");
+            res = await street.send("POST", q, job.blob);
+          } else {
+            const payload = { id: job.id, text: job.text || "" };
+            if (job.drawingId) payload.drawingId = job.drawingId;
+            res = await street.ask("POST", "/board", payload);
+          }
+          if (res.body?.ok) { street.keep(PENDING_KEY, null); street.keep(DRAFT_KEY, null); }
+          if (!state.alive || state.gen !== myGen) return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok && res.body.post) {
+            upsertPosts([res.body.post]);
+            renderPosts(false);
+            scroll.scrollTo({ top: 0, behavior: "smooth" });
+          } else {
+            job.error = res.body?.message || "Couldn't pin it.";
+            state.pendingPost = job;
+            renderPosts(true);
+          }
+        } catch {
+          if (!state.alive || state.gen !== myGen) return;
+          job.error = "No internet. Your note is saved here — tap Try again!";
+          state.pendingPost = job;
+          renderPosts(true);
+        }
+      }
+
+      const waiting = street.kept(PENDING_KEY);
+      if (waiting && (waiting.text || waiting.drawingId)) {
+        state.pendingPost = { ...waiting, blob: null, error: waiting.hadPhoto ? "the words are here, but the photo has to be added again" : "No internet last time" };
+      } else if (waiting) street.keep(PENDING_KEY, null);
+      renderState("loading");
+      street.ask("POST", "/board/read").catch(() => {});
+      pollBoard(false);
+      startPolling();
+    },
+
+    close() {
+      if (!this._state) return;
+      this._state.alive = false;
+      this._state.gen++;
+      if (this._state.pollTimer) { clearInterval(this._state.pollTimer); this._state.pollTimer = null; }
+      if (this._state.onVis) { document.removeEventListener("visibilitychange", this._state.onVis); this._state.onVis = null; }
+      if (this._state.box) this._state.box.innerHTML = "";
+      this._state = null;
+    },
+  };
+</script>
+</body>
+</html>

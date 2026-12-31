@@ -1,0 +1,1465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Building test — Games</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; overflow-x:hidden; }
+  body { display:flex; flex-direction:column; padding-top:env(safe-area-inset-top, 0px); padding-bottom:env(safe-area-inset-bottom, 0px); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; flex-shrink:0; }
+  #bar #title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:18px; }
+  #place { flex:1; min-height:0; width:100%; max-width:520px; margin:0 auto; display:flex; flex-direction:column; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back" type="button">⬅️ Back</button><b id="title"></b><button id="test-toggle" type="button" style="font-size:14px;padding:8px 10px;">🧪 Test</button></div>
+<div id="test-panel" hidden style="max-width:520px;width:100%;margin:0 auto;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px;background:#090d1a;border-bottom:1px solid rgba(255,255,255,.16);"></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    empty: false,
+    featureOff: false,
+    playerUnavailable: false,
+    answers: {},
+    games: [],
+  };
+
+  const FLEET_DEF = [
+    { id: "carrier", length: 5 },
+    { id: "battleship", length: 4 },
+    { id: "cruiser", length: 3 },
+    { id: "submarine", length: 3 },
+    { id: "destroyer", length: 2 },
+  ];
+
+  // ---- Pretend game engines (server-authoritative simulation) ----
+  function makeConnect4View() { return { board: Array.from({ length: 6 }, () => Array(7).fill(-1)), lastMove: null, winningCells: null }; }
+  function c4Legal(v) {
+    const out = [];
+    for (let c = 0; c < 7; c++) if (v.board[0][c] === -1) out.push({ col: c });
+    return out;
+  }
+  function c4Apply(g, seat, move) {
+    const c = move.col;
+    let r = -1;
+    for (let row = 5; row >= 0; row--) if (g.view.board[row][c] === -1) { r = row; break; }
+    if (r < 0) return false;
+    g.view.board[r][c] = seat;
+    g.view.lastMove = { row: r, col: c, seat };
+    g.moveCount++;
+    // Check 4 in a row
+    const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+    for (const [dr, dc] of dirs) {
+      const line = [[r, c]];
+      for (const sgn of [1, -1]) {
+        let nr = r + dr * sgn, nc = c + dc * sgn;
+        while (nr >= 0 && nr < 6 && nc >= 0 && nc < 7 && g.view.board[nr][nc] === seat) {
+          line.push([nr, nc]); nr += dr * sgn; nc += dc * sgn;
+        }
+      }
+      if (line.length >= 4) {
+        g.view.winningCells = line.slice(0, 4);
+        g.status = "finished"; g.winners = [seat]; g.turn = null; g.legalMoves = [];
+        g.coinsEarned = g.mode === "local" ? 0 : (seat === g.yourSeat ? 15 : 10);
+        return true;
+      }
+    }
+    if (c4Legal(g.view).length === 0) {
+      g.status = "finished"; g.winners = [0, 1]; g.turn = null; g.legalMoves = [];
+      g.coinsEarned = g.mode === "local" ? 0 : 10;
+      return true;
+    }
+    g.turn = 1 - seat;
+    if (g.mode === "local") g.yourSeat = g.turn;
+    g.legalMoves = c4Legal(g.view);
+    return true;
+  }
+
+  function makeCheckersView() {
+    const b = Array.from({ length: 8 }, () => Array(8).fill(0));
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 8; c++) if ((r + c) % 2 === 1) b[r][c] = -1;
+    for (let r = 5; r < 8; r++) for (let c = 0; c < 8; c++) if ((r + c) % 2 === 1) b[r][c] = 1;
+    return { board: b, lastPath: null };
+  }
+  function checkersLegal(b, seat) {
+    const mySign = seat === 0 ? 1 : -1;
+    const jumps = [];
+    const steps = [];
+    function findJumps(board, r, c, val, path, visited) {
+      const isKing = Math.abs(val) === 2;
+      const drs = isKing ? [-1, 1] : [seat === 0 ? -1 : 1];
+      let found = false;
+      for (const dr of drs) {
+        for (const dc of [-1, 1]) {
+          const mr = r + dr, mc = c + dc, lr = r + dr * 2, lc = c + dc * 2;
+          if (lr < 0 || lr >= 8 || lc < 0 || lc >= 8) continue;
+          const mid = board[mr][mc];
+          const key = mr + "," + mc;
+          if (mid !== 0 && Math.sign(mid) === -mySign && board[lr][lc] === 0 && !visited.has(key)) {
+            found = true;
+            const nb = board.map((row) => row.slice());
+            nb[lr][lc] = val; nb[r][c] = 0; nb[mr][mc] = 0;
+            const nv = new Set(visited); nv.add(key);
+            findJumps(nb, lr, lc, val, [...path, [lr, lc]], nv);
+          }
+        }
+      }
+      if (!found && path.length > 1) jumps.push({ path });
+    }
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const v = b[r][c];
+        if (Math.sign(v) !== mySign) continue;
+        findJumps(b, r, c, v, [[r, c]], new Set());
+        const drs = Math.abs(v) === 2 ? [-1, 1] : [seat === 0 ? -1 : 1];
+        for (const dr of drs) for (const dc of [-1, 1]) {
+          const nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && b[nr][nc] === 0) steps.push({ path: [[r, c], [nr, nc]] });
+        }
+      }
+    }
+    return jumps.length ? jumps : steps;
+  }
+  function checkersApply(g, seat, move) {
+    const path = move.path;
+    if (!Array.isArray(path) || path.length < 2) return false;
+    const b = g.view.board;
+    let [r, c] = path[0];
+    let val = b[r][c];
+    b[r][c] = 0;
+    for (let i = 1; i < path.length; i++) {
+      const [nr, nc] = path[i];
+      if (Math.abs(nr - r) === 2) b[(r + nr) / 2][(c + nc) / 2] = 0;
+      r = nr; c = nc;
+    }
+    if (seat === 0 && r === 0) val = 2;
+    if (seat === 1 && r === 7) val = -2;
+    b[r][c] = val;
+    g.view.lastPath = path;
+    g.moveCount++;
+    const nextSeat = 1 - seat;
+    const nextMoves = checkersLegal(b, nextSeat);
+    if (!nextMoves.length) {
+      g.status = "finished"; g.winners = [seat]; g.turn = null; g.legalMoves = [];
+      g.coinsEarned = g.mode === "local" ? 0 : (seat === g.yourSeat ? 15 : 10);
+      return true;
+    }
+    g.turn = nextSeat;
+    if (g.mode === "local") g.yourSeat = g.turn;
+    g.legalMoves = nextMoves;
+    return true;
+  }
+
+  const CC_COLORS = ["red", "yellow", "green", "blue"];
+  let ccSeq = 1;
+  function makeCard(color, kind, value) { return { id: "c" + (ccSeq++), color, kind, value }; }
+  function randomCard() {
+    const r = Math.random();
+    if (r < 0.08) return makeCard("wild", "wild4", null);
+    if (r < 0.16) return makeCard("wild", "wild", null);
+    const col = CC_COLORS[Math.floor(Math.random() * 4)];
+    const k = Math.random();
+    if (k < 0.12) return makeCard(col, "skip", null);
+    if (k < 0.24) return makeCard(col, "reverse", null);
+    if (k < 0.34) return makeCard(col, "draw2", null);
+    return makeCard(col, "number", Math.floor(Math.random() * 10));
+  }
+  function ccLegalForSeat(g, seat) {
+    const hand = g._hands[seat];
+    const top = g.view.topCard;
+    const curColor = g.view.color;
+    const out = [];
+    if (g._drawnSeat === seat && g._drawnCardId) {
+      const card = hand.find((c) => c.id === g._drawnCardId);
+      if (card) {
+        if (card.kind === "wild" || card.kind === "wild4") CC_COLORS.forEach((col) => out.push({ play: card.id, color: col }));
+        else out.push({ play: card.id });
+      }
+      out.push({ keep: true });
+      return out;
+    }
+    for (const c of hand) {
+      if (c.kind === "wild" || c.kind === "wild4") CC_COLORS.forEach((col) => out.push({ play: c.id, color: col }));
+      else if (c.color === curColor || (top && c.kind === top.kind && (c.kind !== "number" || c.value === top.value))) {
+        out.push({ play: c.id });
+      }
+    }
+    out.push({ draw: true });
+    return out;
+  }
+  function ccSyncView(g) {
+    const seat = g.mode === "local" ? g.turn : g.yourSeat;
+    g.view.hand = g._hands[seat ?? 0] ?? [];
+    g.view.handCounts = g._hands.map((h) => h.length);
+    g.view.drawnCardId = g._drawnSeat === seat ? g._drawnCardId : null;
+  }
+  function ccAdvance(g, steps) {
+    const n = g.players.length;
+    g.turn = (g.turn + g.view.direction * steps + n * 4) % n;
+    if (g.mode === "local") g.yourSeat = g.turn;
+  }
+  function ccApply(g, seat, move) {
+    const hand = g._hands[seat];
+    if (move.keep) {
+      g._drawnCardId = null; g._drawnSeat = null;
+      g.view.lastAction = { by: seat, type: "keep", count: 1 };
+      g.moveCount++; ccAdvance(g, 1);
+    } else if (move.draw) {
+      const nc = randomCard();
+      hand.push(nc);
+      g.view.lastAction = { by: seat, type: "draw", count: 1 };
+      g.moveCount++;
+      const playable = nc.kind === "wild" || nc.kind === "wild4" || nc.color === g.view.color || (g.view.topCard && nc.kind === g.view.topCard.kind && (nc.kind !== "number" || nc.value === g.view.topCard.value));
+      if (playable) { g._drawnCardId = nc.id; g._drawnSeat = seat; }
+      else { g._drawnCardId = null; g._drawnSeat = null; ccAdvance(g, 1); }
+    } else if (move.play) {
+      const idx = hand.findIndex((c) => c.id === move.play);
+      if (idx < 0) return false;
+      const [card] = hand.splice(idx, 1);
+      g.view.topCard = card;
+      g.view.color = move.color || card.color;
+      g._drawnCardId = null; g._drawnSeat = null;
+      g.view.lastAction = { by: seat, type: "play", card: card.kind };
+      g.moveCount++;
+      if (!hand.length) {
+        g.status = "finished"; g.winners = [seat]; g.turn = null; g.legalMoves = [];
+        g.coinsEarned = g.mode === "local" ? 0 : (seat === g.yourSeat ? 15 : 10);
+        ccSyncView(g); return true;
+      }
+      if (card.kind === "reverse") { if (g.players.length === 2) ccAdvance(g, 2); else { g.view.direction *= -1; ccAdvance(g, 1); } }
+      else if (card.kind === "skip") ccAdvance(g, 2);
+      else if (card.kind === "draw2") { const n = (g.turn + g.view.direction + g.players.length) % g.players.length; g._hands[n].push(randomCard(), randomCard()); ccAdvance(g, 2); }
+      else if (card.kind === "wild4") { const n = (g.turn + g.view.direction + g.players.length) % g.players.length; for (let i = 0; i < 4; i++) g._hands[n].push(randomCard()); ccAdvance(g, 2); }
+      else ccAdvance(g, 1);
+    }
+    ccSyncView(g);
+    g.legalMoves = ccLegalForSeat(g, g.turn);
+    return true;
+  }
+
+  function makeRandomFleet() {
+    const used = new Set();
+    const out = [];
+    for (const def of FLEET_DEF) {
+      let placed = false;
+      while (!placed) {
+        const dir = Math.random() < 0.5 ? "across" : "down";
+        const x = Math.floor(Math.random() * (dir === "across" ? 11 - def.length : 10));
+        const y = Math.floor(Math.random() * (dir === "down" ? 11 - def.length : 10));
+        const cells = [];
+        let ok = true;
+        for (let i = 0; i < def.length; i++) {
+          const cx = dir === "across" ? x + i : x;
+          const cy = dir === "down" ? y + i : y;
+          const k = cx + "," + cy;
+          if (used.has(k)) { ok = false; break; }
+          cells.push(k);
+        }
+        if (ok) { cells.forEach((k) => used.add(k)); out.push({ id: def.id, x, y, dir, length: def.length }); placed = true; }
+      }
+    }
+    return out;
+  }
+  function shipCells(ship) {
+    const out = [];
+    for (let i = 0; i < ship.length; i++) out.push([ship.dir === "across" ? ship.x + i : ship.x, ship.dir === "down" ? ship.y + i : ship.y]);
+    return out;
+  }
+  function bsSyncView(g) {
+    const seat = g.mode === "local" ? (g.turn ?? 0) : g.yourSeat;
+    const opp = 1 - seat;
+    if (!g._ships[0] || !g._ships[1]) {
+      g.view = { phase: "place", fleet: FLEET_DEF, myShips: g._ships[seat] || null };
+      g.legalMoves = g.turn === seat ? [{ place: makeRandomFleet() }] : [];
+    } else {
+      g.view = {
+        phase: "play",
+        fleet: FLEET_DEF,
+        myShips: g._ships[seat],
+        shots: g._shots[seat],
+        myBoardShots: g._shots[opp],
+        sunkEnemyShips: g._sunk[seat],
+        enemyShipsRemaining: 5 - g._sunk[seat].length,
+        lastShot: g._lastShot,
+      };
+      if (g.turn === seat) {
+        const taken = new Set(g._shots[seat].map((s) => s.x + "," + s.y));
+        const lm = [];
+        for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) if (!taken.has(x + "," + y)) lm.push({ shoot: [x, y] });
+        g.legalMoves = lm;
+      } else g.legalMoves = [];
+    }
+  }
+  function bsApply(g, seat, move) {
+    if (move.place) {
+      g._ships[seat] = move.place;
+      g.moveCount++;
+      if (seat === 0 && !g._ships[1]) {
+        if (g.mode === "bot") { g._ships[1] = makeRandomFleet(); g.moveCount++; g.turn = 0; }
+        else { g.turn = 1; if (g.mode === "local") g.yourSeat = 1; }
+      } else {
+        g.turn = 0;
+        if (g.mode === "local") g.yourSeat = 0;
+      }
+      bsSyncView(g);
+      return true;
+    }
+    if (move.shoot) {
+      const [x, y] = move.shoot;
+      const opp = 1 - seat;
+      const oppShips = g._ships[opp];
+      let hitShip = null;
+      for (const s of oppShips) {
+        if (shipCells(s).some(([cx, cy]) => cx === x && cy === y)) { hitShip = s; break; }
+      }
+      let sunkId = null;
+      const shot = { x, y, hit: Boolean(hitShip), sunkId: null };
+      g._shots[seat].push(shot);
+      if (hitShip) {
+        const allHit = shipCells(hitShip).every(([cx, cy]) => g._shots[seat].some((sh) => sh.x === cx && sh.y === cy));
+        if (allHit) { sunkId = hitShip.id; shot.sunkId = sunkId; if (!g._sunk[seat].includes(sunkId)) g._sunk[seat].push(sunkId); }
+      }
+      g._lastShot = { by: seat, x, y, hit: shot.hit, sunkId };
+      g.moveCount++;
+      if (g._sunk[seat].length >= 5) {
+        g.status = "finished"; g.winners = [seat]; g.turn = null; g.legalMoves = [];
+        g.coinsEarned = g.mode === "local" ? 0 : (seat === g.yourSeat ? 15 : 10);
+        bsSyncView(g); return true;
+      }
+      g.turn = opp;
+      if (g.mode === "local") g.yourSeat = g.turn;
+      bsSyncView(g);
+      return true;
+    }
+    return false;
+  }
+
+  function sanitizeGame(g) {
+    const out = {};
+    for (const [k, v] of Object.entries(g)) if (!k.startsWith("_")) out[k] = v;
+    return structuredClone(out);
+  }
+
+  const street = {
+    me: { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" },
+    people: [
+      { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue", isActive: true },
+      { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green", isActive: true },
+      { id: "kid2", role: "kid", displayName: "Kid 2", avatar: "cat", color: "purple", isActive: true },
+      { id: "kid3", role: "kid", displayName: "Kid 3", avatar: "star", color: "orange", isActive: true },
+      { id: "paused1", role: "kid", displayName: "Sam (Away)", avatar: "owl", color: "teal", isActive: false },
+    ],
+    features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    start: null,
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 1100 : 140));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      if (pretend.featureOff || !this.features.games) return { status: 403, body: { ok: false, code: "FEATURE_OFF", message: "Games is closed right now." } };
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Nothing pretend for " + method + " " + path } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) { return path; },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id_" + Math.random().toString(36).slice(2) + Date.now().toString(36); },
+    face(name) { return { fox:"🦊", owl:"🦉", panda:"🐼", lion:"🦁", dragon:"🐲", unicorn:"🦄", rocket:"🚀", star:"⭐", cat:"🐱", bear:"🐻", frog:"🐸" }[name] ?? "🏠"; },
+    keep(name, value) {
+      const key = (this.me?.id ?? "nobody") + ":" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem((this.me?.id ?? "nobody") + ":" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave(why) {
+      backs.length = 0; PLACE.close();
+      document.getElementById("place").textContent = why === "closed" ? "That's closed right now" : "(back on the street)";
+    },
+    meChanged(account) { Object.assign(this.me, account); },
+  };
+
+  pretend.answers["GET /notices"] = () => ({ status: 200, body: { ok: true, notices: [] } });
+  pretend.answers["POST /notices/read"] = () => ({ status: 200, body: { ok: true } });
+
+  pretend.answers["GET /games"] = () => {
+    if (pretend.empty) return { status: 200, body: { ok: true, games: [] } };
+    const sorted = [...pretend.games].sort((a, b) => {
+      const rank = (g) => g.status === "playing" && (g.turn === g.yourSeat || g.mode === "local") ? 0 : g.status === "playing" ? 1 : 2;
+      return rank(a) - rank(b);
+    });
+    return { status: 200, body: { ok: true, games: sorted.map(sanitizeGame) } };
+  };
+
+  pretend.answers["POST /games"] = (body) => {
+    if (pretend.playerUnavailable && body.mode === "online") {
+      return { status: 409, body: { ok: false, code: "PLAYER_NOT_AVAILABLE", message: "That person has Games turned off right now." } };
+    }
+    const existing = pretend.games.find((g) => g.id === body.id);
+    if (existing) return { status: 200, body: { ok: true, game: sanitizeGame(existing) } };
+    const players = [];
+    if (body.mode === "bot") {
+      players.push({ seat: 0, accountId: street.me.id, isBot: false, displayName: street.me.displayName });
+      const n = body.kind === "color_cards" ? Math.max(1, Math.min(3, body.bots || 1)) : 1;
+      for (let i = 0; i < n; i++) players.push({ seat: i + 1, accountId: null, isBot: true, displayName: n === 1 ? "Bot" : "Bot " + (i + 1) });
+    } else if (body.mode === "local") {
+      (body.names || ["Player 1", "Player 2"]).forEach((nm, i) => players.push({ seat: i, accountId: null, isBot: false, displayName: nm.slice(0, 32) }));
+    } else {
+      players.push({ seat: 0, accountId: street.me.id, isBot: false, displayName: street.me.displayName });
+      (body.opponents || ["kid2"]).forEach((oid, i) => {
+        const p = street.people.find((x) => x.id === oid);
+        players.push({ seat: i + 1, accountId: oid, isBot: false, displayName: p ? p.displayName : oid });
+      });
+    }
+    const g = { id: body.id || street.newId(), kind: body.kind, mode: body.mode, players, moveCount: 0, status: "playing", turn: 0, yourSeat: 0, view: {}, legalMoves: [], winners: null, coinsEarned: 0 };
+    if (g.kind === "connect4") { g.view = makeConnect4View(); g.legalMoves = c4Legal(g.view); }
+    else if (g.kind === "checkers") { g.view = makeCheckersView(); g.legalMoves = checkersLegal(g.view.board, 0); }
+    else if (g.kind === "color_cards") {
+      g._hands = players.map(() => Array.from({ length: 6 }, () => randomCard()));
+      g._drawnCardId = null; g._drawnSeat = null;
+      const top = makeCard(CC_COLORS[0], "number", 4);
+      g.view = { topCard: top, color: top.color, direction: 1, lastAction: null, hand: [], handCounts: [], drawnCardId: null };
+      ccSyncView(g); g.legalMoves = ccLegalForSeat(g, 0);
+    } else if (g.kind === "battleship") {
+      g._ships = [null, null]; g._shots = [[], []]; g._sunk = [[], []]; g._lastShot = null;
+      bsSyncView(g);
+    }
+    pretend.games.unshift(g);
+    return { status: 200, body: { ok: true, game: sanitizeGame(g) } };
+  };
+
+  pretend.answers["GET /games/:id"] = (body, path) => {
+    const [base, qs] = path.split("?");
+    const id = decodeURIComponent(base.split("/")[2]);
+    const g = pretend.games.find((x) => x.id === id);
+    if (!g) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Game not found." } };
+    const after = qs ? Number(new URLSearchParams(qs).get("after")) : null;
+    if (after !== null && !Number.isNaN(after) && after === g.moveCount) return { status: 200, body: { ok: true, changed: false } };
+    return { status: 200, body: { ok: true, changed: true, game: sanitizeGame(g) } };
+  };
+
+  pretend.answers["POST /games/:id/moves"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    const g = pretend.games.find((x) => x.id === id);
+    if (!g) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Game not found." } };
+    if (g.status !== "playing") return { status: 409, body: { ok: false, code: "GAME_OVER", message: "That game is already over." } };
+    if (body.number !== g.moveCount + 1) return { status: 409, body: { ok: false, code: "GAME_MOVED_ON", message: "That game moved on. Loading latest…" } };
+    const seat = g.turn;
+    let ok = false;
+    if (g.kind === "connect4") ok = c4Apply(g, seat, body.move);
+    else if (g.kind === "checkers") ok = checkersApply(g, seat, body.move);
+    else if (g.kind === "color_cards") ok = ccApply(g, seat, body.move);
+    else if (g.kind === "battleship") ok = bsApply(g, seat, body.move);
+    if (!ok) return { status: 400, body: { ok: false, code: "ILLEGAL_MOVE", message: "That move isn't allowed." } };
+
+    // Instant bot follow-up moves in pretend server
+    let guard = 0;
+    while (g.status === "playing" && g.players[g.turn]?.isBot && guard++ < 6) {
+      const bSeat = g.turn;
+      const lm = g.legalMoves;
+      if (!lm || !lm.length) break;
+      const pick = lm[Math.floor(Math.random() * lm.length)];
+      if (g.kind === "connect4") c4Apply(g, bSeat, pick);
+      else if (g.kind === "checkers") checkersApply(g, bSeat, pick);
+      else if (g.kind === "color_cards") ccApply(g, bSeat, pick);
+      else if (g.kind === "battleship") bsApply(g, bSeat, pick);
+    }
+    return { status: 200, body: { ok: true, game: sanitizeGame(g) } };
+  };
+
+  pretend.answers["POST /games/:id/end"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    const g = pretend.games.find((x) => x.id === id);
+    if (!g) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Game not found." } };
+    g.status = "ended"; g.turn = null; g.legalMoves = []; g.winners = null; g.coinsEarned = 0;
+    return { status: 200, body: { ok: true, game: sanitizeGame(g) } };
+  };
+
+  function renderTestPanel() {
+    const panel = document.getElementById("test-panel");
+    panel.innerHTML = "";
+    [
+      { key: "offline", label: "No internet" },
+      { key: "slow", label: "Slow internet" },
+      { key: "empty", label: "Nothing yet" },
+      { key: "featureOff", label: "Games off" },
+      { key: "playerUnavailable", label: "Player off" },
+    ].forEach((t) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = (pretend[t.key] ? "● " : "○ ") + t.label;
+      b.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;" + (pretend[t.key] ? "border-color:#4ade80;color:#4ade80;" : "");
+      b.onclick = () => {
+        pretend[t.key] = !pretend[t.key];
+        if (t.key === "featureOff") street.features.games = !pretend.featureOff;
+        renderTestPanel();
+      };
+      panel.appendChild(b);
+    });
+  }
+
+  document.getElementById("test-toggle").onclick = () => {
+    const p = document.getElementById("test-panel");
+    p.hidden = !p.hidden;
+    if (!p.hidden) renderTestPanel();
+  };
+
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+  const PLACE = {
+    id: "games",
+    title: "Games",
+    _state: null,
+
+    open(box, street) {
+      this.close();
+
+      const state = {
+        alive: true,
+        box,
+        street,
+        root: null,
+        screen: "lobby", // "lobby" | "new" | "game"
+        games: [],
+        notices: new Set(),
+        activeGame: null,
+        pollTimer: null,
+        polling: false,
+        busyMove: false,
+        failedMove: null, // { number, move, error }
+        passReadyFor: -1,
+        gen: 0,
+        onVis: null,
+        // Per-game UI state
+        chkSel: null, chkPath: [],
+        ccWildCardId: null,
+        bsDraft: null, bsSelShipId: null, bsAim: null,
+      };
+      this._state = state;
+
+      box.innerHTML = "";
+      const root = document.createElement("div");
+      root.id = "place-games";
+      const style = document.createElement("style");
+      style.textContent = `
+        @keyframes gDrop { from { transform: translateY(-160px); opacity: .7; } to { transform: translateY(0); opacity: 1; } }
+        @keyframes gPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(74,222,128,.55); } 50% { box-shadow: 0 0 18px 2px rgba(74,222,128,.85); } }
+        #place-games {
+          flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column;
+          background: radial-gradient(circle at 50% 0%, rgba(74,222,128,.22), transparent 50%), linear-gradient(180deg, #052e16 0%, #064e3b 50%, #051c14 100%);
+          border: 2px solid #4ade80; border-radius: 18px 18px 0 0;
+          color: #f8fafc; font: 16px/1.35 system-ui, sans-serif; overflow: hidden; position: relative;
+        }
+        #place-games * { box-sizing: border-box; }
+        #place-games button {
+          font: 600 15px system-ui, sans-serif; min-height: 48px; min-width: 48px;
+          border-radius: 14px; border: 1.5px solid rgba(255,255,255,.2); background: #090d1a;
+          color: #f8fafc; padding: 8px 12px; cursor: pointer;
+        }
+        #place-games button:disabled { opacity: .48; cursor: default; }
+        #place-games .gm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; background: rgba(9,13,26,.94); border-bottom: 1.5px solid rgba(74,222,128,.5); flex-shrink: 0; }
+        #place-games .gm-sign { color: #4ade80; font-weight: 800; text-shadow: 0 0 10px rgba(74,222,128,.75); }
+        #place-games .gm-go { background: #22c55e; border-color: #bbf7d0; color: #052e16; font-weight: 800; }
+        #place-games .gm-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+        #place-games .gm-card { width: 100%; text-align: left; display: flex; align-items: center; gap: 10px; padding: 12px; background: rgba(9,13,26,.9); border: 1.5px solid rgba(255,255,255,.16); border-radius: 16px; }
+        #place-games .gm-card.my-turn { border-color: #4ade80; animation: gPulse 2.4s ease-in-out infinite; }
+        #place-games .gm-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        #place-games .gm-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+        #place-games .gm-turn-bar { padding: 8px 12px; background: rgba(9,13,26,.92); display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; flex-shrink: 0; }
+        #place-games .gm-banner { padding: 12px; border-radius: 14px; background: rgba(250,204,21,.18); border: 2px solid #facc15; text-align: center; font-weight: 800; color: #fef08a; }
+        #place-games .gm-err { padding: 10px; border-radius: 12px; background: rgba(127,29,29,.92); border: 1.5px solid #f87171; display: flex; flex-direction: column; gap: 8px; }
+        #place-games .gm-input { width: 100%; min-height: 48px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.3); background: #0f172a; color: #fff; font: 16px system-ui, sans-serif; padding: 8px 12px; }
+        /* Connect Four */
+        #place-games .c4-board { background: #1d4ed8; border: 3px solid #60a5fa; border-radius: 16px; padding: 6px; display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; width: 100%; }
+        #place-games .c4-cell { aspect-ratio: 1; border-radius: 50%; background: #090d1a; display: flex; align-items: center; justify-content: center; font-size: 20px; border: 2px solid rgba(255,255,255,.15); position: relative; }
+        #place-games .c4-cell.s0 { background: #ef4444; color: #fff; border-color: #fecaca; }
+        #place-games .c4-cell.s1 { background: #facc15; color: #090d1a; border-color: #fff; }
+        #place-games .c4-cell.last { outline: 3px solid #fff; outline-offset: -3px; }
+        #place-games .c4-cell.win { outline: 4px solid #4ade80; box-shadow: 0 0 14px #4ade80; }
+        #place-games .c4-cell.drop { animation: gDrop .28s ease-out; }
+        #place-games .c4-col-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+        #place-games .c4-col-btn { min-width: 0; min-height: 44px; padding: 4px; font-size: 18px; }
+        /* Checkers */
+        #place-games .chk-board { display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; border: 3px solid #facc15; border-radius: 10px; overflow: hidden; }
+        #place-games .chk-sq { aspect-ratio: 1; min-width: 0; min-height: 0; padding: 0; border: none; border-radius: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+        #place-games .chk-sq.light { background: #fef3c7; }
+        #place-games .chk-sq.dark { background: #78350f; }
+        #place-games .chk-sq.last { box-shadow: inset 0 0 0 3px rgba(56,189,248,.9); }
+        #place-games .chk-sq.target { box-shadow: inset 0 0 0 4px #4ade80; background: #166534; }
+        #place-games .chk-piece { width: 78%; height: 78%; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; border: 2px solid #fff; }
+        #place-games .chk-piece.s0 { background: #ef4444; color: #fef08a; }
+        #place-games .chk-piece.s1 { background: #0f172a; color: #fef08a; border-color: #94a3b8; }
+        #place-games .chk-piece.sel { outline: 3px solid #facc15; outline-offset: 1px; }
+        #place-games .chk-piece.must { box-shadow: 0 0 12px 3px #4ade80; }
+        /* Color Cards */
+        #place-games .cc-players { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+        #place-games .cc-pchip { padding: 4px 10px; border-radius: 99px; background: #090d1a; border: 1.5px solid rgba(255,255,255,.25); font-size: 13px; }
+        #place-games .cc-pchip.turn { border-color: #4ade80; color: #4ade80; font-weight: 800; }
+        #place-games .cc-card { width: 64px; height: 92px; min-width: 64px; border-radius: 12px; border: 3px solid #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; font-size: 20px; padding: 4px; color: #fff; }
+        #place-games .cc-card.red { background: #dc2626; }
+        #place-games .cc-card.yellow { background: #ca8a04; color: #090d1a; }
+        #place-games .cc-card.green { background: #16a34a; }
+        #place-games .cc-card.blue { background: #2563eb; }
+        #place-games .cc-card.wild { background: linear-gradient(135deg, #ef4444 0%, #facc15 35%, #22c55e 70%, #3b82f6 100%); color: #090d1a; }
+        #place-games .cc-card.dim { opacity: .45; }
+        #place-games .cc-hand { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+        /* Battleship */
+        #place-games .bs-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; width: 100%; background: #0c4a6e; padding: 4px; border-radius: 10px; border: 2px solid #38bdf8; }
+        #place-games .bs-grid.small { max-width: 240px; margin: 0 auto; }
+        #place-games .bs-cell { aspect-ratio: 1; min-width: 0; min-height: 0; padding: 0; border: none; border-radius: 4px; background: #0284c7; color: #fff; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+        #place-games .bs-cell.ship { background: #64748b; }
+        #place-games .bs-cell.ship.sel { background: #facc15; color: #090d1a; }
+        #place-games .bs-cell.hit { background: #dc2626; }
+        #place-games .bs-cell.miss { background: #1e293b; color: #94a3b8; }
+        #place-games .bs-cell.aim { outline: 3px solid #fef08a; background: #0369a1; }
+        #place-games .gm-row { display: flex; gap: 6px; flex-wrap: wrap; }
+        #place-games .gm-row button { flex: 1; }
+        #place-games .gm-modal-bd { position: absolute; inset: 0; background: rgba(5,9,20,.88); z-index: 40; display: flex; align-items: center; justify-content: center; padding: 12px; }
+        #place-games .gm-modal { width: 100%; max-width: 440px; background: #090d1a; border: 2px solid #4ade80; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+        #place-games .danger-btn { background: #7f1d1d; border-color: #f87171; color: #fff; }
+      `;
+      root.appendChild(style);
+      box.appendChild(root);
+      state.root = root;
+
+      const CC_SYMBOLS = { red: "●", yellow: "◆", green: "▲", blue: "■", wild: "★" };
+      const FLEET = [
+        { id: "carrier", length: 5, label: "Carrier" },
+        { id: "battleship", length: 4, label: "Battleship" },
+        { id: "cruiser", length: 3, label: "Cruiser" },
+        { id: "submarine", length: 3, label: "Submarine" },
+        { id: "destroyer", length: 2, label: "Destroyer" },
+      ];
+
+      function stopPoll() { if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; } }
+      function startPoll() {
+        stopPoll();
+        const ms = state.screen === "lobby" ? 8000 : 3000;
+        state.pollTimer = setInterval(() => { if (!state.alive || document.hidden) return; runPoll(); }, ms);
+      }
+      state.onVis = () => { if (state.alive && !document.hidden) runPoll(); };
+      document.addEventListener("visibilitychange", state.onVis);
+
+      function handleCommonError(res) {
+        if (!state.alive) return true;
+        const c = res?.body?.code;
+        if (c === "NOT_LOGGED_IN" || c === "ACCOUNT_OFF") { stopPoll(); return true; }
+        if (c === "FEATURE_OFF") { stopPoll(); street.leave("closed"); return true; }
+        return false;
+      }
+
+      async function runPoll() {
+        if (!state.alive || state.polling || document.hidden) return;
+        state.polling = true;
+        const myGen = state.gen;
+        try {
+          if (state.screen === "lobby") {
+            const [gRes, nRes] = await Promise.all([street.ask("GET", "/games"), street.ask("GET", "/notices")]);
+            if (!state.alive || state.gen !== myGen || state.screen !== "lobby") return;
+            if (handleCommonError(gRes) || handleCommonError(nRes)) return;
+            if (gRes.body?.ok) {
+              state.games = gRes.body.games ?? [];
+              state.notices = new Set((nRes.body?.notices ?? []).map((n) => n.key));
+              renderLobby();
+            }
+          } else if (state.screen === "game" && state.activeGame && state.activeGame.status === "playing" && state.activeGame.turn !== state.activeGame.yourSeat && state.activeGame.mode !== "local") {
+            const gId = state.activeGame.id;
+            const res = await street.ask("GET", "/games/" + encodeURIComponent(gId) + "?after=" + state.activeGame.moveCount);
+            if (!state.alive || state.gen !== myGen || state.activeGame?.id !== gId) return;
+            if (handleCommonError(res)) return;
+            if (res.body?.ok && res.body.changed && res.body.game) {
+              state.activeGame = res.body.game;
+              renderGame();
+            }
+          }
+        } catch {}
+        finally { state.polling = false; }
+      }
+
+      // ---- PLUG-IN GAME REGISTRY ----
+      const GAMES = {
+        connect4: { kind: "connect4", name: "Connect Four", icon: "🔴", maxPlayers: 2, draw: drawConnect4 },
+        checkers: { kind: "checkers", name: "Checkers", icon: "♟️", maxPlayers: 2, draw: drawCheckers },
+        color_cards: { kind: "color_cards", name: "Color Cards", icon: "🃏", maxPlayers: 4, draw: drawColorCards },
+        battleship: { kind: "battleship", name: "Battleship", icon: "🚢", maxPlayers: 2, draw: drawBattleship },
+      };
+
+      // ---- SEND MOVE (shared by all 4 games) ----
+      async function sendMove(moveObj, numberOverride) {
+        const g = state.activeGame;
+        if (!g || state.busyMove || g.status !== "playing") return;
+        const number = numberOverride ?? (g.moveCount + 1);
+        state.busyMove = true;
+        state.failedMove = null;
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("POST", "/games/" + encodeURIComponent(g.id) + "/moves", { number, move: moveObj });
+          state.busyMove = false; // before drawing, or nothing can be tapped on the next turn
+          if (!state.alive || state.gen !== myGen || state.activeGame?.id !== g.id) return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok && res.body.game) {
+            const next = res.body.game;
+            state.activeGame = next;
+            state.chkSel = null; state.chkPath = []; state.ccWildCardId = null; state.bsAim = null;
+            if (next.kind === "battleship" && next.view?.phase === "place") state.bsDraft = null;
+            if (next.status === "finished" && next.mode === "online") {
+              street.ask("POST", "/notices/read", { key: "game:" + next.id }).catch(() => {});
+            }
+            renderGame();
+          } else if (["GAME_MOVED_ON", "NOT_YOUR_TURN", "GAME_OVER", "ILLEGAL_MOVE"].includes(res.body?.code)) {
+            await reloadGame(g.id);
+          } else {
+            state.failedMove = { number, move: moveObj, error: res.body?.message || "Move didn't go through." };
+            renderGame();
+          }
+        } catch {
+          state.busyMove = false;
+          if (!state.alive || state.gen !== myGen) return;
+          state.failedMove = { number, move: moveObj, error: "No internet — tap Try again to send your move." };
+          renderGame();
+        } finally {
+          state.busyMove = false;
+        }
+      }
+
+      async function reloadGame(id) {
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("GET", "/games/" + encodeURIComponent(id));
+          if (!state.alive || state.gen !== myGen) return;
+          if (res.body?.ok && res.body.game) {
+            state.activeGame = res.body.game;
+            state.failedMove = null;
+            renderGame();
+          }
+        } catch {}
+      }
+
+      // ---- 1. CONNECT FOUR ----
+      function drawConnect4(g, wrap) {
+        const v = g.view;
+        const canAct = g.status === "playing" && g.turn === g.yourSeat && !state.busyMove;
+        const legalCols = new Set((g.legalMoves || []).map((m) => m.col));
+        if (canAct) {
+          const colRow = document.createElement("div");
+          colRow.className = "c4-col-row";
+          for (let c = 0; c < 7; c++) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "c4-col-btn";
+            b.disabled = !legalCols.has(c);
+            b.textContent = legalCols.has(c) ? "⬇️" : "·";
+            b.onclick = () => sendMove({ col: c });
+            colRow.appendChild(b);
+          }
+          wrap.appendChild(colRow);
+        }
+        const board = document.createElement("div");
+        board.className = "c4-board";
+        const winSet = new Set((v.winningCells || []).map((w) => (Array.isArray(w) ? w.join(",") : w.row + "," + w.col)));
+        for (let r = 0; r < 6; r++) {
+          for (let c = 0; c < 7; c++) {
+            const val = v.board[r][c];
+            const cell = document.createElement("div");
+            const isLast = v.lastMove && v.lastMove.row === r && v.lastMove.col === c;
+            cell.className = "c4-cell" + (val === 0 ? " s0" : val === 1 ? " s1" : "") + (isLast ? " last drop" : "") + (winSet.has(r + "," + c) ? " win" : "");
+            cell.textContent = val === 0 ? "●" : val === 1 ? "★" : "";
+            board.appendChild(cell);
+          }
+        }
+        wrap.appendChild(board);
+      }
+
+      // ---- 2. CHECKERS ----
+      function drawCheckers(g, wrap) {
+        const v = g.view;
+        const seat = g.yourSeat ?? 0;
+        const flip = seat === 1;
+        const canAct = g.status === "playing" && g.turn === seat && !state.busyMove;
+        const lm = g.legalMoves || [];
+        const hasJump = lm.some((m) => Math.abs(m.path[1][0] - m.path[0][0]) === 2);
+        const mustPieces = new Set(hasJump ? lm.map((m) => m.path[0][0] + "," + m.path[0][1]) : []);
+        const lastSet = new Set((v.lastPath || []).map(([r, c]) => r + "," + c));
+
+        // Filter candidate paths matching current prefix
+        const matching = state.chkPath.length
+          ? lm.filter((m) => state.chkPath.every(([pr, pc], i) => m.path[i] && m.path[i][0] === pr && m.path[i][1] === pc))
+          : [];
+        const nextStops = new Map();
+        matching.forEach((m) => {
+          const nxt = m.path[state.chkPath.length];
+          if (nxt) nextStops.set(nxt[0] + "," + nxt[1], m);
+        });
+
+        if (hasJump && canAct) {
+          const tip = document.createElement("div");
+          tip.style.cssText = "font-size:14px;color:#4ade80;text-align:center;font-weight:700;";
+          tip.textContent = "Jump available — tap a glowing piece!";
+          wrap.appendChild(tip);
+        }
+
+        const board = document.createElement("div");
+        board.className = "chk-board";
+        for (let vr = 0; vr < 8; vr++) {
+          for (let vc = 0; vc < 8; vc++) {
+            const r = flip ? 7 - vr : vr;
+            const c = flip ? 7 - vc : vc;
+            const val = v.board[r][c];
+            const key = r + "," + c;
+            const sq = document.createElement("button");
+            sq.type = "button";
+            const isTarget = nextStops.has(key);
+            sq.className = "chk-sq " + ((r + c) % 2 === 0 ? "light" : "dark") + (lastSet.has(key) ? " last" : "") + (isTarget ? " target" : "");
+            if (val !== 0) {
+              const pc = document.createElement("div");
+              const isMine = (seat === 0 && val > 0) || (seat === 1 && val < 0);
+              const isSel = state.chkPath.length > 0 && state.chkPath[0][0] === r && state.chkPath[0][1] === c;
+              pc.className = "chk-piece " + (val > 0 ? "s0" : "s1") + (isSel ? " sel" : "") + (canAct && isMine && mustPieces.has(key) ? " must" : "");
+              pc.textContent = Math.abs(val) === 2 ? "👑" : "";
+              sq.appendChild(pc);
+            }
+            sq.onclick = () => {
+              if (!canAct) return;
+              if (isTarget) {
+                const newPath = [...state.chkPath, [r, c]];
+                const exact = lm.find((m) => m.path.length === newPath.length && m.path.every(([pr, pc], i) => pr === newPath[i][0] && pc === newPath[i][1]));
+                const deeper = lm.some((m) => m.path.length > newPath.length && newPath.every(([pr, pc], i) => m.path[i][0] === pr && m.path[i][1] === pc));
+                if (exact && !deeper) {
+                  sendMove({ path: exact.path });
+                } else {
+                  state.chkPath = newPath;
+                  renderGame();
+                }
+                return;
+              }
+              const isMine = (seat === 0 && val > 0) || (seat === 1 && val < 0);
+              if (isMine && lm.some((m) => m.path[0][0] === r && m.path[0][1] === c)) {
+                state.chkPath = [[r, c]];
+                renderGame();
+              }
+            };
+            board.appendChild(sq);
+          }
+        }
+        wrap.appendChild(board);
+      }
+
+      // ---- 3. COLOR CARDS ----
+      function makeCardEl(card, dim, onClick) {
+        const b = document.createElement(onClick ? "button" : "div");
+        if (onClick) b.type = "button";
+        const col = card.kind === "wild" || card.kind === "wild4" ? "wild" : card.color;
+        b.className = "cc-card " + col + (dim ? " dim" : "");
+        const sym = document.createElement("div");
+        sym.style.fontSize = "16px";
+        sym.textContent = CC_SYMBOLS[col] || "★";
+        const val = document.createElement("div");
+        val.style.fontSize = "22px";
+        val.textContent = card.kind === "number" ? String(card.value)
+          : card.kind === "skip" ? "⛔"
+          : card.kind === "reverse" ? "⇄"
+          : card.kind === "draw2" ? "+2"
+          : card.kind === "wild4" ? "+4"
+          : "WILD";
+        b.append(sym, val);
+        if (onClick) b.onclick = onClick;
+        return b;
+      }
+
+      function drawColorCards(g, wrap) {
+        const v = g.view;
+        const canAct = g.status === "playing" && g.turn === g.yourSeat && !state.busyMove;
+        const pBar = document.createElement("div");
+        pBar.className = "cc-players";
+        g.players.forEach((p) => {
+          const ch = document.createElement("div");
+          ch.className = "cc-pchip" + (g.turn === p.seat ? " turn" : "");
+          ch.textContent = p.displayName + ": " + ((v.handCounts || [])[p.seat] ?? "?") + "🃏";
+          pBar.appendChild(ch);
+        });
+        wrap.appendChild(pBar);
+
+        const mid = document.createElement("div");
+        mid.style.cssText = "display:flex;align-items:center;justify-content:center;gap:14px;padding:8px 0;";
+        if (v.topCard) mid.appendChild(makeCardEl(v.topCard, false, null));
+        const info = document.createElement("div");
+        info.style.cssText = "white-space:pre-line;line-height:1.6;font-size:14px;";
+        info.textContent = "Color: " + (CC_SYMBOLS[v.color] || "") + " " + (v.color || "") + "\n" + (v.direction === 1 ? "↻ Forward" : "↺ Reverse");
+        mid.appendChild(info);
+        wrap.appendChild(mid);
+
+        const lm = g.legalMoves || [];
+        const playableIds = new Set(lm.filter((m) => m.play).map((m) => m.play));
+        const canDraw = lm.some((m) => m.draw);
+        const canKeep = lm.some((m) => m.keep);
+
+        if (canAct && (canDraw || canKeep)) {
+          const row = document.createElement("div");
+          row.className = "gm-row";
+          if (canDraw) { const d = mkBtn("🃏 Draw", () => sendMove({ draw: true })); d.className = "gm-go"; row.appendChild(d); }
+          if (canKeep) { const k = mkBtn("✋ Keep it", () => sendMove({ keep: true })); row.appendChild(k); }
+          wrap.appendChild(row);
+        }
+
+        if (state.ccWildCardId) {
+          const pickBox = document.createElement("div");
+          pickBox.className = "gm-banner";
+          pickBox.textContent = "Pick a color:";
+          const cRow = document.createElement("div");
+          cRow.className = "gm-row";
+          cRow.style.marginTop = "8px";
+          ["red", "yellow", "green", "blue"].forEach((col) => {
+            const b = mkBtn(CC_SYMBOLS[col] + " " + col, () => sendMove({ play: state.ccWildCardId, color: col }));
+            b.style.background = col === "yellow" ? "#ca8a04" : col === "red" ? "#dc2626" : col === "green" ? "#16a34a" : "#2563eb";
+            cRow.appendChild(b);
+          });
+          pickBox.appendChild(cRow);
+          wrap.appendChild(pickBox);
+        }
+
+        const hand = document.createElement("div");
+        hand.className = "cc-hand";
+        (v.hand || []).forEach((card) => {
+          const ok = canAct && playableIds.has(card.id);
+          hand.appendChild(makeCardEl(card, !ok, ok ? () => {
+            if (card.kind === "wild" || card.kind === "wild4") {
+              state.ccWildCardId = card.id;
+              renderGame();
+            } else {
+              sendMove({ play: card.id });
+            }
+          } : null));
+        });
+        wrap.appendChild(hand);
+      }
+
+      // ---- 4. BATTLESHIP (Placing + Shooting) ----
+      function makeLocalShuffle() {
+        const used = new Set();
+        const out = [];
+        for (const def of FLEET) {
+          let placed = false;
+          while (!placed) {
+            const dir = Math.random() < 0.5 ? "across" : "down";
+            const x = Math.floor(Math.random() * (dir === "across" ? 11 - def.length : 10));
+            const y = Math.floor(Math.random() * (dir === "down" ? 11 - def.length : 10));
+            const cells = [];
+            let ok = true;
+            for (let i = 0; i < def.length; i++) {
+              const k = (dir === "across" ? x + i : x) + "," + (dir === "down" ? y + i : y);
+              if (used.has(k)) { ok = false; break; }
+              cells.push(k);
+            }
+            if (ok) { cells.forEach((k) => used.add(k)); out.push({ id: def.id, x, y, dir, length: def.length }); placed = true; }
+          }
+        }
+        return out;
+      }
+      function layoutValid(ships) {
+        const used = new Set();
+        for (const s of ships) {
+          for (let i = 0; i < s.length; i++) {
+            const cx = s.dir === "across" ? s.x + i : s.x;
+            const cy = s.dir === "down" ? s.y + i : s.y;
+            if (cx < 0 || cx >= 10 || cy < 0 || cy >= 10) return false;
+            const k = cx + "," + cy;
+            if (used.has(k)) return false;
+            used.add(k);
+          }
+        }
+        return true;
+      }
+      function drawBattleship(g, wrap) {
+        const v = g.view;
+        const canAct = g.status === "playing" && g.turn === g.yourSeat && !state.busyMove;
+
+        if (v.phase === "place") {
+          if (!canAct) {
+            const w = document.createElement("div");
+            w.className = "gm-banner";
+            w.textContent = "Waiting for the other player to place their ships…";
+            wrap.appendChild(w);
+            return;
+          }
+          if (!state.bsDraft) {
+            const initial = g.legalMoves?.[0]?.place;
+            state.bsDraft = initial ? structuredClone(initial) : makeLocalShuffle();
+          }
+          const cellOwner = new Map();
+          state.bsDraft.forEach((s) => {
+            for (let i = 0; i < s.length; i++) {
+              cellOwner.set((s.dir === "across" ? s.x + i : s.x) + "," + (s.dir === "down" ? s.y + i : s.y), s.id);
+            }
+          });
+          const grid = document.createElement("div");
+          grid.className = "bs-grid";
+          for (let y = 0; y < 10; y++) {
+            for (let x = 0; x < 10; x++) {
+              const sid = cellOwner.get(x + "," + y);
+              const b = document.createElement("button");
+              b.type = "button";
+              b.className = "bs-cell" + (sid ? " ship" : "") + (sid && sid === state.bsSelShipId ? " sel" : "");
+              b.textContent = sid ? "▪" : "";
+              b.onclick = () => {
+                if (sid) { state.bsSelShipId = sid; renderGame(); return; }
+                if (state.bsSelShipId) {
+                  const next = structuredClone(state.bsDraft);
+                  const sh = next.find((s) => s.id === state.bsSelShipId);
+                  if (sh) {
+                    sh.x = Math.min(x, sh.dir === "across" ? 10 - sh.length : 9);
+                    sh.y = Math.min(y, sh.dir === "down" ? 10 - sh.length : 9);
+                    if (layoutValid(next)) state.bsDraft = next;
+                  }
+                  renderGame();
+                }
+              };
+              grid.appendChild(b);
+            }
+          }
+          wrap.appendChild(grid);
+
+          const row = document.createElement("div");
+          row.className = "gm-row";
+          row.appendChild(mkBtn("🎲 Shuffle", () => { state.bsDraft = makeLocalShuffle(); state.bsSelShipId = null; renderGame(); }));
+          if (state.bsSelShipId) {
+            row.appendChild(mkBtn("↻ Turn", () => {
+              const next = structuredClone(state.bsDraft);
+              const sh = next.find((s) => s.id === state.bsSelShipId);
+              if (sh) {
+                sh.dir = sh.dir === "across" ? "down" : "across";
+                sh.x = Math.min(sh.x, sh.dir === "across" ? 10 - sh.length : 9);
+                sh.y = Math.min(sh.y, sh.dir === "down" ? 10 - sh.length : 9);
+                if (layoutValid(next)) state.bsDraft = next;
+              }
+              renderGame();
+            }));
+          }
+          const ready = mkBtn("✓ Ready!", () => sendMove({ place: state.bsDraft }));
+          ready.className = "gm-go";
+          row.appendChild(ready);
+          wrap.appendChild(row);
+          return;
+        }
+
+        // Play phase
+        const shotsMap = new Map((v.shots || []).map((s) => [s.x + "," + s.y, s]));
+        const lbl = document.createElement("div");
+        lbl.style.cssText = "font-size:14px;text-align:center;color:#7dd3fc;font-weight:700;";
+        lbl.textContent = "Enemy ships left: " + (v.enemyShipsRemaining ?? "?") + " · Tap a square, then Fire";
+        wrap.appendChild(lbl);
+
+        const big = document.createElement("div");
+        big.className = "bs-grid";
+        for (let y = 0; y < 10; y++) {
+          for (let x = 0; x < 10; x++) {
+            const sh = shotsMap.get(x + "," + y);
+            const isAim = state.bsAim && state.bsAim[0] === x && state.bsAim[1] === y;
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "bs-cell" + (sh ? (sh.hit ? " hit" : " miss") : "") + (isAim ? " aim" : "");
+            b.textContent = sh ? (sh.hit ? "💥" : "•") : (isAim ? "⊕" : "");
+            b.disabled = !canAct || Boolean(sh);
+            b.onclick = () => { state.bsAim = [x, y]; renderGame(); };
+            big.appendChild(b);
+          }
+        }
+        wrap.appendChild(big);
+
+        if (canAct && state.bsAim) {
+          const fire = mkBtn("🔥 Fire!", () => sendMove({ shoot: state.bsAim }));
+          fire.className = "gm-go";
+          wrap.appendChild(fire);
+        }
+
+        // Your own small board
+        const myLbl = document.createElement("div");
+        myLbl.style.cssText = "font-size:13px;text-align:center;color:#cbd5e1;margin-top:6px;";
+        myLbl.textContent = "Your ships";
+        wrap.appendChild(myLbl);
+
+        const myShipSet = new Set();
+        (v.myShips || []).forEach((s) => {
+          for (let i = 0; i < s.length; i++) myShipSet.add((s.dir === "across" ? s.x + i : s.x) + "," + (s.dir === "down" ? s.y + i : s.y));
+        });
+        const myShotMap = new Map((v.myBoardShots || []).map((s) => [s.x + "," + s.y, s]));
+        const small = document.createElement("div");
+        small.className = "bs-grid small";
+        for (let y = 0; y < 10; y++) {
+          for (let x = 0; x < 10; x++) {
+            const k = x + "," + y;
+            const sh = myShotMap.get(k);
+            const c = document.createElement("div");
+            c.className = "bs-cell" + (sh ? (sh.hit ? " hit" : " miss") : myShipSet.has(k) ? " ship" : "");
+            c.textContent = sh ? (sh.hit ? "💥" : "•") : "";
+            small.appendChild(c);
+          }
+        }
+        wrap.appendChild(small);
+      }
+
+      // ---- LOBBY ----
+      function showLobby() {
+        state.gen++;
+        state.screen = "lobby";
+        state.activeGame = null;
+        state.passReadyFor = -1;
+        street.title(PLACE.title);
+        root.replaceChildren(style);
+        const head = document.createElement("div");
+        head.className = "gm-head";
+        const sign = document.createElement("span");
+        sign.className = "gm-sign";
+        sign.textContent = "🎲 Game Table";
+        const nb = mkBtn("➕ New game", () => showNewGame());
+        nb.className = "gm-go";
+        head.append(sign, nb);
+        const body = document.createElement("div");
+        body.className = "gm-body";
+        body.id = "gm-lobby-body";
+        root.append(head, body);
+        loadLobby();
+        startPoll();
+      }
+
+      async function loadLobby() {
+        const body = root.querySelector("#gm-lobby-body");
+        if (body) body.textContent = "Loading games…";
+        const myGen = state.gen;
+        try {
+          const [gRes, nRes] = await Promise.all([street.ask("GET", "/games"), street.ask("GET", "/notices")]);
+          if (!state.alive || state.gen !== myGen || state.screen !== "lobby") return;
+          if (handleCommonError(gRes) || handleCommonError(nRes)) return;
+          if (!gRes.body?.ok) { if (body) body.textContent = gRes.body?.message || "Couldn't load games."; return; }
+          state.games = gRes.body.games ?? [];
+          state.notices = new Set((nRes.body?.notices ?? []).map((n) => n.key));
+          renderLobby();
+        } catch {
+          if (!state.alive || !body) return;
+          body.innerHTML = "";
+          body.appendChild(mkBtn("🔄 Try again", loadLobby));
+        }
+      }
+
+      function renderLobby() {
+        const body = root.querySelector("#gm-lobby-body");
+        if (!body) return;
+        body.innerHTML = "";
+        if (!state.games.length) {
+          const card = document.createElement("div");
+          card.style.cssText = "margin:auto;text-align:center;padding:20px;display:flex;flex-direction:column;gap:12px;align-items:center;";
+          card.textContent = "No games going yet! Pick a game to play with family, the computer, or pass this phone.";
+          const b = mkBtn("➕ Start a game", () => showNewGame());
+          b.className = "gm-go";
+          card.appendChild(b);
+          body.appendChild(card);
+          return;
+        }
+        state.games.forEach((g) => {
+          const meta = GAMES[g.kind];
+          if (!meta) return;
+          const myTurn = g.status === "playing" && (g.turn === g.yourSeat || g.mode === "local");
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "gm-card" + (myTurn ? " my-turn" : "");
+          const ic = document.createElement("span");
+          ic.style.fontSize = "28px";
+          ic.textContent = meta.icon;
+          const main = document.createElement("div");
+          main.className = "gm-card-main";
+          const title = document.createElement("b");
+          title.textContent = meta.name + " · " + g.players.map((p) => p.displayName).join(" vs ");
+          const sub = document.createElement("span");
+          sub.style.cssText = "font-size:13px;color:" + (myTurn ? "#4ade80" : "#cbd5e1") + ";";
+          sub.textContent = g.status === "playing"
+            ? (myTurn ? "Your turn!" : "Waiting on " + (g.players[g.turn]?.displayName || "…"))
+            : g.status === "ended" ? "Game ended" : "Finished";
+          main.append(title, sub);
+          card.append(ic, main);
+          card.onclick = () => openGame(g.id);
+          body.appendChild(card);
+        });
+      }
+
+      // ---- NEW GAME WIZARD ----
+      function showNewGame() {
+        state.screen = "new";
+        street.deeper(() => { if (state.alive) showLobby(); });
+        street.title("New Game");
+        let pickedKind = null;
+        let pickedMode = null;
+        let startId = street.newId();
+        let starting = false;
+
+        function renderStep(errMsg) {
+          root.replaceChildren(style);
+          const body = document.createElement("div");
+          body.className = "gm-body";
+          if (errMsg) {
+            const e = document.createElement("div");
+            e.className = "gm-err";
+            e.textContent = errMsg;
+            body.appendChild(e);
+          }
+          if (!pickedKind) {
+            const h = document.createElement("div"); h.textContent = "1. Pick a game"; h.style.fontWeight = "800";
+            const grid = document.createElement("div"); grid.className = "gm-grid";
+            Object.values(GAMES).forEach((gm) => {
+              grid.appendChild(mkBtn(gm.icon + " " + gm.name, () => { pickedKind = gm.kind; renderStep(); }));
+            });
+            body.append(h, grid);
+          } else if (!pickedMode) {
+            const h = document.createElement("div"); h.textContent = "2. Who are you playing?"; h.style.fontWeight = "800";
+            body.append(
+              h,
+              mkBtn("👨‍👩‍👧‍👦 Against family", () => { pickedMode = "online"; renderStep(); }),
+              mkBtn("🤖 Against computer", () => { pickedMode = "bot"; renderStep(); }),
+              mkBtn("📱 On this phone", () => { pickedMode = "local"; renderStep(); })
+            );
+          } else if (pickedMode === "online") {
+            const h = document.createElement("div"); h.textContent = "Pick who to play:"; h.style.fontWeight = "800";
+            body.appendChild(h);
+            const most = GAMES[pickedKind].maxPlayers - 1;
+            const others = street.people.filter((p) => p.id !== street.me.id && p.isActive !== false);
+            if (most === 1) {
+              others.forEach((p) => {
+                body.appendChild(mkBtn(street.face(p.avatar) + " " + p.displayName, () => doStart({ id: startId, kind: pickedKind, mode: "online", opponents: [p.id] })));
+              });
+            } else {
+              h.textContent = "Pick who to play (up to " + most + "):";
+              const picked = new Set();
+              const go = mkBtn("🎮 Start!", () => doStart({ id: startId, kind: pickedKind, mode: "online", opponents: [...picked] }));
+              go.className = "gm-go";
+              go.disabled = true;
+              others.forEach((p) => {
+                const name = street.face(p.avatar) + " " + p.displayName;
+                const b = mkBtn(name, () => {
+                  if (picked.has(p.id)) picked.delete(p.id);
+                  else if (picked.size < most) picked.add(p.id);
+                  b.textContent = (picked.has(p.id) ? "✅ " : "") + name;
+                  go.disabled = !picked.size;
+                });
+                body.appendChild(b);
+              });
+              body.appendChild(go);
+            }
+          } else if (pickedMode === "bot") {
+            const h = document.createElement("div"); h.textContent = "Pick level:"; h.style.fontWeight = "800";
+            let bots = 1;
+            if (GAMES[pickedKind].maxPlayers > 2) {
+              const hb = document.createElement("div"); hb.textContent = "How many bots?"; hb.style.fontWeight = "800";
+              const row = document.createElement("div"); row.className = "gm-row";
+              const picks = [1, 2, 3].map((n) => mkBtn("", () => { bots = n; show(); }));
+              const show = () => picks.forEach((b, i) => { b.textContent = (bots === i + 1 ? "✅ " : "") + (i + 1); });
+              show();
+              row.append(...picks);
+              body.append(hb, row);
+            }
+            body.append(
+              h,
+              mkBtn("🌱 Easy", () => doStart({ id: startId, kind: pickedKind, mode: "bot", bots, level: "easy" })),
+              mkBtn("⚡ Medium", () => doStart({ id: startId, kind: pickedKind, mode: "bot", bots, level: "medium" }))
+            );
+          } else {
+            const h = document.createElement("div"); h.textContent = "Player names:"; h.style.fontWeight = "800";
+            const a = document.createElement("input"); a.className = "gm-input"; a.value = street.me.displayName; a.maxLength = 32;
+            const b = document.createElement("input"); b.className = "gm-input"; b.value = "Player 2"; b.maxLength = 32;
+            const go = mkBtn("🎮 Start!", () => doStart({ id: startId, kind: pickedKind, mode: "local", names: [a.value.trim() || "Player 1", b.value.trim() || "Player 2"] }));
+            go.className = "gm-go";
+            body.append(h, a, b, go);
+          }
+          root.appendChild(body);
+        }
+
+        async function doStart(payload) {
+          if (starting) return;
+          starting = true;
+          try {
+            const res = await street.ask("POST", "/games", payload);
+            if (!state.alive) return;
+            if (handleCommonError(res)) return;
+            if (res.body?.ok && res.body.game) {
+              state.activeGame = res.body.game;
+              state.screen = "game";
+              state.passReadyFor = -1;
+              state.bsDraft = null;
+              startPoll();
+              renderGame();
+            } else {
+              starting = false;
+              renderStep(res.body?.message || "Couldn't start that game.");
+            }
+          } catch {
+            starting = false;
+            renderStep("No internet — tap again to retry.");
+          }
+        }
+        renderStep();
+      }
+
+      // ---- ACTIVE GAME SCREEN ----
+      async function openGame(id) {
+        state.gen++;
+        state.screen = "game";
+        state.failedMove = null;
+        state.chkPath = []; state.ccWildCardId = null; state.bsDraft = null; state.bsAim = null;
+        state.passReadyFor = -1;
+        street.deeper(() => { if (state.alive) showLobby(); });
+        root.replaceChildren(style);
+        { const ld = document.createElement("div"); ld.style.cssText = "margin:auto;padding:20px;"; ld.textContent = "Loading game…"; root.appendChild(ld); }
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("GET", "/games/" + encodeURIComponent(id));
+          if (!state.alive || state.gen !== myGen) return;
+          if (handleCommonError(res)) return;
+          if (!res.body?.ok) { cantOpen(res.body?.message || "Couldn't open that game."); return; }
+          state.activeGame = res.body.game;
+          if (state.activeGame.status === "finished") {
+            street.ask("POST", "/notices/read", { key: "game:" + id }).catch(() => {});
+          }
+          startPoll();
+          renderGame();
+        } catch {
+          if (state.alive && state.gen === myGen) cantOpen("No internet right now.");
+        }
+        function cantOpen(why) {
+          root.replaceChildren(style);
+          const box2 = document.createElement("div");
+          box2.style.cssText = "margin:auto;padding:20px;display:flex;flex-direction:column;gap:12px;text-align:center;";
+          const say = document.createElement("div");
+          say.textContent = why;
+          box2.append(say, mkBtn("⬅️ Back to games", () => street.back()));
+          root.appendChild(box2);
+        }
+      }
+
+      function renderGame() {
+        const g = state.activeGame;
+        if (!g) return;
+        const meta = GAMES[g.kind];
+        street.title(meta ? meta.name : "Game");
+        root.replaceChildren(style);
+
+        const bar = document.createElement("div");
+        bar.className = "gm-turn-bar";
+        const who = document.createElement("span");
+        who.textContent = g.status === "playing"
+          ? (g.turn === g.yourSeat ? "✨ Your turn!" : "⏳ " + (g.players[g.turn]?.displayName || "Their turn"))
+          : g.status === "ended" ? "Game ended" : "Game over!";
+        bar.appendChild(who);
+        if (g.status === "playing") {
+          const endBtn = mkBtn("End", () => openEndConfirm(g));
+          endBtn.style.cssText = "min-height:40px;padding:4px 10px;font-size:14px;";
+          bar.appendChild(endBtn);
+        }
+        root.appendChild(bar);
+
+        const body = document.createElement("div");
+        body.className = "gm-body";
+
+        if (state.failedMove) {
+          const err = document.createElement("div");
+          err.className = "gm-err";
+          err.textContent = state.failedMove.error;
+          const retry = mkBtn("🔄 Try again", () => sendMove(state.failedMove.move, state.failedMove.number));
+          err.appendChild(retry);
+          body.appendChild(err);
+        }
+
+        if (g.status === "finished") {
+          const bn = document.createElement("div");
+          bn.className = "gm-banner";
+          const won = (g.winners || []).includes(g.yourSeat);
+          const tie = (g.winners || []).length > 1;
+          const names = (g.winners || []).map((s) => g.players[s]?.displayName).join(" and ");
+          const headline = g.mode === "local" && !tie && names ? "🎉 " + names + " won!" : tie ? "🤝 It's a tie!" : won ? "🎉 You won!" : "👍 Good game!";
+          const coinMsg = g.mode === "local" ? "" : (g.coinsEarned > 0 ? " +" + g.coinsEarned + " coins!" : " You've earned all your coins today!");
+          bn.textContent = headline + coinMsg;
+          body.appendChild(bn);
+        } else if (g.status === "ended") {
+          const bn = document.createElement("div");
+          bn.className = "gm-banner";
+          bn.textContent = "This game ended — no winner and no coins.";
+          body.appendChild(bn);
+        }
+
+        // Pass-the-phone privacy curtain for local Color Cards & Battleship
+        const needsCurtain = g.mode === "local" && g.status === "playing" && (g.kind === "color_cards" || g.kind === "battleship") && state.passReadyFor !== g.turn;
+        if (needsCurtain) {
+          const cur = document.createElement("div");
+          cur.style.cssText = "margin:auto;text-align:center;display:flex;flex-direction:column;gap:14px;padding:24px;";
+          const msg = document.createElement("div");
+          msg.style.cssText = "font-size:22px;font-weight:800;color:#fef08a;";
+          msg.textContent = "Pass the phone to " + (g.players[g.turn]?.displayName || "next player");
+          const ready = mkBtn("👀 I'm ready!", () => { state.passReadyFor = g.turn; renderGame(); });
+          ready.className = "gm-go";
+          cur.append(msg, ready);
+          body.appendChild(cur);
+        } else if (meta) {
+          meta.draw(g, body);
+        }
+
+        root.appendChild(body);
+      }
+
+      function openEndConfirm(g) {
+        const bd = document.createElement("div");
+        bd.className = "gm-modal-bd";
+        bd.onclick = (e) => { if (e.target === bd) bd.remove(); };
+        const sh = document.createElement("div");
+        sh.className = "gm-modal";
+        sh.innerHTML = "<div style='font-size:18px;font-weight:800;color:#fef08a;'>End this game?</div><div>Nobody gets coins when a game ends early.</div>";
+        const row = document.createElement("div");
+        row.className = "gm-row";
+        const yes = mkBtn("End game", async () => {
+          bd.remove();
+          try {
+            const res = await street.ask("POST", "/games/" + encodeURIComponent(g.id) + "/end");
+            if (res.body?.ok && res.body.game) { state.activeGame = res.body.game; renderGame(); }
+          } catch {}
+        });
+        yes.className = "danger-btn";
+        row.append(yes, mkBtn("Keep playing", () => bd.remove()));
+        sh.appendChild(row);
+        bd.appendChild(sh);
+        root.appendChild(bd);
+      }
+
+      function mkBtn(label, onClick) {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = label; b.onclick = onClick; return b;
+      }
+
+      showLobby();
+    },
+
+    close() {
+      if (!this._state) return;
+      this._state.alive = false;
+      this._state.gen++;
+      if (this._state.pollTimer) { clearInterval(this._state.pollTimer); this._state.pollTimer = null; }
+      if (this._state.onVis) { document.removeEventListener("visibilitychange", this._state.onVis); this._state.onVis = null; }
+      if (this._state.box) this._state.box.innerHTML = "";
+      this._state = null;
+    },
+  };
+</script>
+</body>
+</html>

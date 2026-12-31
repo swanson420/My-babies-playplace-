@@ -1,6 +1,13 @@
 # My-babies-playplace-
 
-A small private website for one family. The back end is being built first, one module at a time. Screens come after.
+A small private website for one family. The back end is built, and so are the screens.
+
+## The screens
+
+- `web/index.html` is the login and the street. It opens the buildings.
+- `web/buildings/<id>.html` is one file per building: chat, board, drawings, rooms, journals, games, music, arcade, broken (Something broke?), parent (Parent stuff), setup and backup.
+- Open `web/index.html` straight from a folder to try it with pretend data. Pretend PINs: 0042 for Kid 1, 1234 for everybody else. Any building file opens by itself too.
+- The arcade plays a pretend test game for now. A real emulator still has to be added.
 
 ## Run the checks
 

@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Parent stuff</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; padding-bottom:env(safe-area-inset-bottom); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; padding-top:max(10px, env(safe-area-inset-top)); border-bottom:1px solid var(--line); position:sticky; top:0; background:rgba(14,23,42,.95); z-index:20; }
+  #place { max-width:520px; margin:0 auto; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back">⬅️ Back</button><b id="title"></b></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    empty: false,
+    lots: false,
+    quotaFull: false,
+    failUploadEvery: 0,
+    uploadCount: 0,
+    featuresList: ["chat", "board", "games", "arcade", "music", "drawings", "rooms", "journals"],
+    switches: {
+      kid1: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+      kid2: { chat: true, board: true, games: true, arcade: false, music: true, drawings: true, rooms: true, journals: true },
+      kid3: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    },
+    loggedInIds: new Set(["admin", "kid1", "kid2"]),
+    songs: [
+      { id: "s1", title: "Midnight Roller Rink", artist: "The Neon Owls", ownerId: null, fileName: "roller.mp3", sizeBytes: 4200000 },
+      { id: "s2", title: "Rocket to the Moon", artist: "Kid 1", ownerId: "kid1", fileName: "rocket.m4a", sizeBytes: 3100000 },
+    ],
+    games: [
+      { id: "g1", title: "Star Jumper", console: "snes", hasCover: false, isHidden: false, hiddenFrom: [], sizeBytes: 2097152, hasSaves: true },
+      { id: "g2", title: "Cave Runner", console: "gba", hasCover: false, isHidden: false, hiddenFrom: ["kid3"], sizeBytes: 4194304, hasSaves: false },
+    ],
+    shopItems: [
+      { id: "i1", name: "Sunny Sky", kind: "wallpaper", price: 25, isForSale: true },
+      { id: "i2", name: "Lava Lamp", kind: "decoration", price: 40, isForSale: false },
+    ],
+    reports: [
+      { id: "r1", reporterId: "kid1", screen: "music", text: "Song stopped twice", isFixed: false, fixedAt: null, createdAt: new Date(Date.now() - 3600e3).toISOString() },
+      { id: "r2", reporterId: "gone_kid", screen: "games", text: "", isFixed: true, fixedAt: new Date(Date.now() - 86400e3).toISOString(), createdAt: new Date(Date.now() - 172800e3).toISOString() },
+    ],
+    usage: { totalBytes: 1850000000, quotaBytes: 8 * 1024 * 1024 * 1024, byKind: { song: 920000000, game: 640000000, image: 210000000, save: 80000000 } },
+    answers: {},
+  };
+
+  function getQ(path, key) {
+    const u = new URL(path, "https://example.invalid");
+    return u.searchParams.get(key) ?? "";
+  }
+
+  pretend.answers["GET /accounts/profiles"] = () => ({ status: 200, body: { ok: true, people: street.people } });
+  pretend.answers["POST /accounts/admin/people"] = (body) => {
+    if (street.people.length >= 5) return { status: 400, body: { ok: false, code: "MAX_PEOPLE", message: "Five people max." } };
+    if (!/^\d{4}$/.test(String(body?.pin || ""))) return { status: 400, body: { ok: false, code: "INVALID_PIN", message: "PIN must be 4 digits." } };
+    const p = { id: street.newId(), role: "kid", displayName: String(body.displayName || "Kid").trim(), avatar: body.avatar || "star", color: body.color || "green", isActive: true };
+    street.people.push(p);
+    pretend.switches[p.id] = Object.fromEntries(pretend.featuresList.map((f) => [f, true]));
+    return { status: 200, body: { ok: true, account: p } };
+  };
+  pretend.answers["PATCH /accounts/admin/people/:id"] = (body, path) => {
+    const id = path.split("/")[4];
+    const p = street.people.find((x) => x.id === id);
+    if (!p) return { status: 404, body: { ok: false, code: "NOT_FOUND" } };
+    if (body.displayName !== undefined) p.displayName = String(body.displayName).trim();
+    if (body.avatar !== undefined) p.avatar = body.avatar;
+    if (body.color !== undefined) p.color = body.color;
+    return { status: 200, body: { ok: true, account: p } };
+  };
+  pretend.answers["POST /accounts/admin/people/:id/reset-pin"] = (body) => {
+    if (!/^\d{4}$/.test(String(body?.newPin || ""))) return { status: 400, body: { ok: false, code: "INVALID_PIN", message: "PIN must be 4 digits." } };
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["POST /accounts/admin/people/:id/unlock"] = () => ({ status: 200, body: { ok: true } });
+  pretend.answers["POST /accounts/admin/people/:id/active"] = (body, path) => {
+    const id = path.split("/")[4];
+    const p = street.people.find((x) => x.id === id);
+    if (p) p.isActive = Boolean(body?.isActive);
+    return { status: 200, body: { ok: true, account: p } };
+  };
+  pretend.answers["DELETE /accounts/admin/people/:id"] = (_body, path) => {
+    const id = path.split("/")[4];
+    if (pretend.loggedInIds.has(id)) return { status: 409, body: { ok: false, code: "PERSON_IN_USE", message: "They've logged in before. Pause them instead." } };
+    street.people = street.people.filter((p) => p.id !== id);
+    delete pretend.switches[id];
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["GET /switches"] = () => ({
+    status: 200,
+    body: {
+      ok: true,
+      people: street.people.filter((p) => p.role !== "admin").map((p) => ({ id: p.id, features: pretend.switches[p.id] || {} })),
+    },
+  });
+  pretend.answers["PUT /switches/:id/:feature"] = (body, path) => {
+    const parts = path.split("/");
+    const id = parts[2], feat = parts[3];
+    if (!pretend.switches[id]) pretend.switches[id] = {};
+    pretend.switches[id][feat] = Boolean(body?.isOn);
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["GET /music/songs"] = () => ({ status: 200, body: { ok: true, songs: pretend.empty ? [] : pretend.songs } });
+  pretend.answers["POST /music/songs"] = (_body, path) => {
+    if (pretend.quotaFull) return { status: 507, body: { ok: false, code: "QUOTA_EXCEEDED", message: "Storage is full." } };
+    pretend.uploadCount++;
+    if (pretend.failUploadEvery && pretend.uploadCount % pretend.failUploadEvery === 0) {
+      return { status: 500, body: { ok: false, code: "UPLOAD_FAILED", message: "Upload dropped. Try again." } };
+    }
+    const song = { id: getQ(path, "id") || street.newId(), title: getQ(path, "title"), artist: getQ(path, "artist"), ownerId: getQ(path, "ownerId") || null, fileName: getQ(path, "fileName"), sizeBytes: 2000000 };
+    pretend.songs.push(song);
+    return { status: 200, body: { ok: true, song } };
+  };
+  pretend.answers["PATCH /music/songs/:id"] = (body, path) => {
+    const id = path.split("/")[3];
+    const s = pretend.songs.find((x) => x.id === id);
+    if (s) { if (body.title !== undefined) s.title = body.title; if (body.artist !== undefined) s.artist = body.artist; }
+    return { status: 200, body: { ok: true, song: s } };
+  };
+  pretend.answers["DELETE /music/songs/:id"] = (_body, path) => {
+    const id = path.split("/")[3];
+    pretend.songs = pretend.songs.filter((x) => x.id !== id);
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["GET /arcade/games"] = () => ({ status: 200, body: { ok: true, games: pretend.empty ? [] : pretend.games } });
+  pretend.answers["POST /arcade/games"] = (_body, path) => {
+    if (pretend.quotaFull) return { status: 507, body: { ok: false, code: "QUOTA_EXCEEDED", message: "Storage is full." } };
+    const g = { id: getQ(path, "id") || street.newId(), title: getQ(path, "title"), console: getQ(path, "console") || "snes", hasCover: false, isHidden: false, hiddenFrom: [], sizeBytes: 3145728, hasSaves: false };
+    pretend.games.push(g);
+    return { status: 200, body: { ok: true, game: g } };
+  };
+  pretend.answers["PUT /arcade/games/:id/cover"] = (_body, path) => {
+    const id = path.split("/")[3];
+    const g = pretend.games.find((x) => x.id === id);
+    if (g) g.hasCover = true;
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["PATCH /arcade/games/:id"] = (body, path) => {
+    const id = path.split("/")[3];
+    const g = pretend.games.find((x) => x.id === id);
+    if (g) {
+      if (body.title !== undefined) g.title = body.title;
+      if (body.isHidden !== undefined) g.isHidden = Boolean(body.isHidden);
+      if (Array.isArray(body.hiddenFrom)) g.hiddenFrom = body.hiddenFrom;
+    }
+    return { status: 200, body: { ok: true, game: g } };
+  };
+  pretend.answers["DELETE /arcade/games/:id"] = (_body, path) => {
+    const id = path.split("/")[3];
+    const g = pretend.games.find((x) => x.id === id);
+    if (g && g.hasSaves) return { status: 409, body: { ok: false, code: "GAME_HAS_SAVES", message: "Kids have saves for this game. Hide it instead." } };
+    pretend.games = pretend.games.filter((x) => x.id !== id);
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["GET /coins/items"] = () => ({ status: 200, body: { ok: true, items: pretend.empty ? [] : pretend.shopItems } });
+  pretend.answers["POST /coins/items"] = (_body, path) => {
+    if (pretend.quotaFull) return { status: 507, body: { ok: false, code: "QUOTA_EXCEEDED", message: "Storage is full." } };
+    const it = { id: getQ(path, "id") || street.newId(), name: getQ(path, "name"), kind: getQ(path, "kind") || "decoration", price: Number(getQ(path, "price")) || 0, isForSale: true };
+    pretend.shopItems.push(it);
+    return { status: 200, body: { ok: true, item: it } };
+  };
+  pretend.answers["PATCH /coins/items/:id"] = (body, path) => {
+    const id = path.split("/")[3];
+    const it = pretend.shopItems.find((x) => x.id === id);
+    if (it) {
+      if (body.name !== undefined) it.name = body.name;
+      if (body.price !== undefined) it.price = Number(body.price);
+      if (body.isForSale !== undefined) it.isForSale = Boolean(body.isForSale);
+    }
+    return { status: 200, body: { ok: true, item: it } };
+  };
+  pretend.answers["GET /broken"] = () => {
+    if (pretend.empty) return { status: 200, body: { ok: true, reports: [] } };
+    const sorted = pretend.reports.slice().sort((a, b) => (a.isFixed === b.isFixed ? 0 : a.isFixed ? 1 : -1));
+    return { status: 200, body: { ok: true, reports: sorted } };
+  };
+  pretend.answers["PATCH /broken/:id"] = (body, path) => {
+    const id = path.split("/")[2];
+    const r = pretend.reports.find((x) => x.id === id);
+    if (r) { r.isFixed = Boolean(body?.isFixed); r.fixedAt = r.isFixed ? new Date().toISOString() : null; }
+    return { status: 200, body: { ok: true, report: r } };
+  };
+  pretend.answers["DELETE /broken/:id"] = (_body, path) => {
+    const id = path.split("/")[2];
+    pretend.reports = pretend.reports.filter((x) => x.id !== id);
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["GET /files/usage"] = () => ({ status: 200, body: { ok: true, ...pretend.usage } });
+
+  const street = {
+    me: { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue" },
+    people: [
+      { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue", isActive: true },
+      { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green", isActive: true },
+      { id: "kid2", role: "kid", displayName: "Kid 2", avatar: "cat", color: "purple", isActive: true },
+      { id: "kid3", role: "kid", displayName: "Kid 3", avatar: "star", color: "orange", isActive: true },
+    ],
+    features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    start: null,
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 900 : 140));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Nothing pretend for " + method + " " + path } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) { return path; },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2) + Date.now(); },
+    face(name) { return { fox:"🦊", owl:"🦉", panda:"🐼", lion:"🦁", dragon:"🐲", unicorn:"🦄", rocket:"🚀", star:"⭐", cat:"🐱", bear:"🐻", frog:"🐸" }[name] ?? "🏠"; },
+    keep(name, value) {
+      const key = (this.me?.id ?? "nobody") + ":" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem((this.me?.id ?? "nobody") + ":" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave() { backs.length = 0; PLACE.close(); document.getElementById("place").textContent = "(back on the street)"; },
+    meChanged(account) { Object.assign(this.me, account); const p = this.people.find((x) => x.id === account.id); if (p) Object.assign(p, account); },
+  };
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+const PLACE = (() => {
+  const CSS = `
+    #place-parent { --neon:#facc15; --wall:#0f172a; --card:#111c33; --line:rgba(255,255,255,.16); --soft:#cbd5e1; --ok:#4ade80; --bad:#f87171; color:#f8fafc; font:16px system-ui,sans-serif; padding:12px 12px calc(28px + env(safe-area-inset-bottom)); max-width:520px; margin:0 auto; overflow-x:hidden; }
+    #place-parent * { box-sizing:border-box; }
+    #place-parent .hero { background:linear-gradient(135deg, #0f172a, #1e293b); border:2px solid var(--neon); border-radius:18px; padding:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+    #place-parent .hero h1 { margin:0; font-size:20px; }
+    #place-parent .hero p { margin:2px 0 0; font-size:14px; color:var(--soft); }
+    #place-parent .tabs { display:flex; gap:6px; overflow-x:auto; margin-bottom:12px; padding-bottom:2px; }
+    #place-parent .tab { min-height:48px; flex:0 0 auto; border-radius:14px; border:1px solid var(--line); background:var(--card); color:#f8fafc; padding:8px 12px; font-weight:600; font-size:15px; }
+    #place-parent .tab.on { border-color:var(--neon); background:#29220a; }
+    #place-parent .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px; margin-bottom:10px; }
+    #place-parent .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+    #place-parent .btn { min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:#1e293b; color:#f8fafc; font:600 15px system-ui,sans-serif; padding:8px 12px; }
+    #place-parent .btn.gold { background:var(--neon); color:#0f172a; border-color:var(--neon); }
+    #place-parent .btn.bad { border-color:var(--bad); color:#fecaca; }
+    #place-parent .btn.ok { border-color:var(--ok); color:#dcfce7; }
+    #place-parent .input { width:100%; min-height:48px; border-radius:12px; border:1px solid var(--line); background:#020617; color:#f8fafc; padding:10px 12px; font:16px system-ui,sans-serif; margin-top:6px; }
+    #place-parent .label { display:block; font-size:14px; color:var(--soft); margin-top:8px; }
+    #place-parent .notice { background:#1e293b; border:1px solid var(--neon); color:#fef9c3; border-radius:14px; padding:10px 12px; margin-bottom:10px; }
+    #place-parent .notice.bad { border-color:var(--bad); color:#fee2e2; }
+    #place-parent .notice.ok { border-color:var(--ok); color:#dcfce7; }
+    #place-parent .sw-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px; margin-top:8px; }
+    #place-parent .sw { min-height:48px; display:flex; align-items:center; justify-content:space-between; background:#020617; border:1px solid var(--line); border-radius:12px; padding:6px 10px; color:#f8fafc; font:600 14px system-ui,sans-serif; }
+    #place-parent .sw.on { border-color:var(--ok); background:#052e16; }
+    #place-parent .bar-bg { width:100%; height:18px; border-radius:999px; background:#020617; border:1px solid var(--line); overflow:hidden; margin:8px 0; }
+    #place-parent .bar-fill { height:100%; background:linear-gradient(90deg, #4ade80, #facc15); }
+    #place-parent .q-row { display:flex; justify-content:space-between; align-items:center; gap:8px; background:#020617; border:1px solid var(--line); border-radius:12px; padding:8px 10px; margin-top:6px; font-size:14px; }
+    #place-parent .small { font-size:14px; color:var(--soft); }
+    #place-parent .test-panel { background:#020617; border:1px dashed var(--line); border-radius:14px; padding:10px; margin-bottom:12px; }
+    #place-parent .test-panel label { display:inline-flex; align-items:center; gap:6px; margin-right:10px; margin-bottom:6px; font-size:14px; color:var(--soft); min-height:36px; }
+  `;
+
+  const AVATARS = ["fox", "owl", "panda", "lion", "dragon", "unicorn", "rocket", "star", "cat", "bear", "frog"];
+  const COLORS = ["blue", "red", "yellow", "green", "teal", "purple", "pink", "orange"];
+  const FEATURES = [["chat", "Chat"], ["board", "Board"], ["games", "Games"], ["arcade", "Arcade"], ["music", "Music"], ["drawings", "Drawing"], ["rooms", "My Room"], ["journals", "Journal"]];
+
+  function fmtBytes(b) {
+    if (!b) return "0 MB";
+    if (b >= 2 ** 30) return (b / 2 ** 30).toFixed(2).replace(".00", "") + " GB";
+    return (b / 2 ** 20).toFixed(1) + " MB";
+  }
+
+  function titleFromName(name) {
+    return String(name || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Untitled";
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  let root = null;
+  let s = null;
+  let ui = {
+    tab: "people", // people | switches | media | broken | space
+    msg: "",
+    msgKind: "",
+    showTest: false,
+    people: [],
+    switches: [],
+    songs: [],
+    games: [],
+    shopItems: [],
+    reports: [],
+    usage: null,
+    form: null, // add/edit person or resetPin
+    uploadQueue: [], // { id, kind, file, title, artist, ownerId, console, shopKind, price, status, error }
+    uploading: false,
+  };
+
+  function setMsg(msg, kind) { ui.msg = msg; ui.msgKind = kind || ""; render(); }
+
+  async function loadAll() {
+    try {
+      const [pR, swR, soR, gR, shR, brR, uR] = await Promise.all([
+        s.ask("GET", "/accounts/profiles"),
+        s.ask("GET", "/switches"),
+        s.ask("GET", "/music/songs"),
+        s.ask("GET", "/arcade/games"),
+        s.ask("GET", "/coins/items"),
+        s.ask("GET", "/broken"),
+        s.ask("GET", "/files/usage"),
+      ]);
+      if (pR.status < 400 && Array.isArray(pR.body?.profiles ?? pR.body?.people)) ui.people = pR.body.profiles ?? pR.body.people;
+      if (swR.status < 400 && Array.isArray(swR.body?.people)) ui.switches = swR.body.people;
+      if (soR.status < 400 && Array.isArray(soR.body?.songs)) ui.songs = soR.body.songs;
+      if (gR.status < 400 && Array.isArray(gR.body?.games)) ui.games = gR.body.games;
+      if (shR.status < 400 && Array.isArray(shR.body?.items)) ui.shopItems = shR.body.items;
+      if (brR.status < 400 && Array.isArray(brR.body?.reports)) ui.reports = brR.body.reports;
+      if (uR.status < 400) ui.usage = uR.body;
+    } catch (e) {
+      setMsg(e.message === "NO_INTERNET" ? "No internet right now." : "Couldn't load everything.", "bad");
+      return;
+    }
+    render();
+  }
+
+  // One small change on the server, then look again. Says so if it didn't work.
+  async function act(method, path, body, okMsg) {
+    try {
+      const r = await s.ask(method, path, body);
+      if (r.status >= 400) { setMsg(r.body?.message || "That didn't work. Try again.", "bad"); return false; }
+      ui.msg = okMsg || "";
+      ui.msgKind = "ok";
+      await loadAll();
+      return true;
+    } catch {
+      setMsg("No internet right now. Try again.", "bad");
+      return false;
+    }
+  }
+
+  // Phone photos are huge. Make them small enough to send and quick to load.
+  async function shrink(file, keepSeeThrough) {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * k));
+    c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, keepSeeThrough ? "image/png" : "image/jpeg", 0.85));
+    if (!blob) throw new Error("NO_PICTURE");
+    return blob;
+  }
+
+  // Shared sequential uploader for songs, games, and shop items
+  async function runUploadQueue(onlyFailed) {
+    if (ui.uploading) return;
+    ui.uploading = true;
+    render();
+    for (const item of ui.uploadQueue) {
+      if (item.status === "done") continue;
+      if (onlyFailed && item.status !== "failed") continue;
+      item.status = "sending";
+      item.error = "";
+      render();
+      try {
+        let path = "";
+        if (item.kind === "song") {
+          path = "/music/songs?id=" + encodeURIComponent(item.id)
+            + "&title=" + encodeURIComponent(item.title || "Song")
+            + "&artist=" + encodeURIComponent(item.artist || "")
+            + "&ownerId=" + encodeURIComponent(item.ownerId || "")
+            + "&fileName=" + encodeURIComponent(item.file.name);
+        } else if (item.kind === "game") {
+          path = "/arcade/games?id=" + encodeURIComponent(item.id)
+            + "&title=" + encodeURIComponent(item.title || "Game")
+            + "&console=" + encodeURIComponent(item.console)
+            + "&fileName=" + encodeURIComponent(item.file.name);
+        } else if (item.kind === "shop") {
+          path = "/coins/items?id=" + encodeURIComponent(item.id)
+            + "&name=" + encodeURIComponent(item.title || "Item")
+            + "&kind=" + encodeURIComponent(item.shopKind || "decoration")
+            + "&price=" + encodeURIComponent(String(item.price || 0));
+        }
+        const res = await s.send("POST", path, item.file);
+        if (res.status >= 400) {
+          throw new Error(res.body?.code === "QUOTA_EXCEEDED" ? "Storage is full (QUOTA_EXCEEDED)." : (res.body?.message || "UPLOAD_FAILED"));
+        }
+        item.status = "done";
+      } catch (e) {
+        item.status = "failed";
+        item.error = e.message === "NO_INTERNET" ? "No internet" : (e.message || "Didn't work");
+      }
+      render();
+    }
+    ui.uploading = false;
+    await loadAll();
+  }
+
+  function renderTestPanel() {
+    const box = el("div", "test-panel");
+    const addChk = (label, checked, onChange) => {
+      const l = el("label");
+      const c = document.createElement("input");
+      c.type = "checkbox";
+      c.checked = checked;
+      c.onchange = () => { onChange(c.checked); loadAll(); };
+      l.append(c, document.createTextNode(" " + label));
+      box.appendChild(l);
+    };
+    if (typeof pretend !== "undefined") {
+      addChk("No internet", pretend.offline, (v) => { pretend.offline = v; });
+      addChk("Slow", pretend.slow, (v) => { pretend.slow = v; });
+      addChk("Empty", pretend.empty, (v) => { pretend.empty = v; });
+      addChk("Storage full", pretend.quotaFull, (v) => { pretend.quotaFull = v; });
+    }
+    const kidBtn = el("button", "btn", "Test as kid (leaves)");
+    kidBtn.onclick = () => { s.me.role = "kid"; s.leave(); };
+    box.appendChild(kidBtn);
+    return box;
+  }
+
+  function renderPersonForm() {
+    const f = ui.form;
+    const card = el("div", "card");
+    card.appendChild(el("h3", "", f.mode === "add" ? "Add a kid" : f.mode === "pin" ? "New PIN for " + f.person.displayName : "Edit " + f.person.displayName));
+
+    if (f.mode !== "pin") {
+      card.appendChild(el("label", "label", "Name"));
+      const nameIn = el("input", "input");
+      nameIn.value = f.displayName;
+      nameIn.oninput = () => { f.displayName = nameIn.value; };
+      card.appendChild(nameIn);
+
+      card.appendChild(el("label", "label", "Picture"));
+      const avSel = document.createElement("select");
+      avSel.className = "input";
+      AVATARS.forEach((a) => {
+        const o = document.createElement("option");
+        o.value = a;
+        o.textContent = s.face(a) + " " + a;
+        o.selected = f.avatar === a;
+        avSel.appendChild(o);
+      });
+      avSel.onchange = () => { f.avatar = avSel.value; };
+      card.appendChild(avSel);
+
+      card.appendChild(el("label", "label", "Color"));
+      const coSel = document.createElement("select");
+      coSel.className = "input";
+      COLORS.forEach((c) => {
+        const o = document.createElement("option");
+        o.value = c;
+        o.textContent = c;
+        o.selected = f.color === c;
+        coSel.appendChild(o);
+      });
+      coSel.onchange = () => { f.color = coSel.value; };
+      card.appendChild(coSel);
+    }
+
+    if (f.mode === "add" || f.mode === "pin") {
+      card.appendChild(el("label", "label", "4-digit PIN (never shown again)"));
+      const p1 = el("input", "input");
+      p1.type = "password";
+      p1.inputMode = "numeric";
+      p1.maxLength = 4;
+      p1.value = f.pin1 || "";
+      p1.oninput = () => { f.pin1 = p1.value.replace(/\D/g, "").slice(0, 4); };
+      card.appendChild(p1);
+
+      card.appendChild(el("label", "label", "Type PIN again"));
+      const p2 = el("input", "input");
+      p2.type = "password";
+      p2.inputMode = "numeric";
+      p2.maxLength = 4;
+      p2.value = f.pin2 || "";
+      p2.oninput = () => { f.pin2 = p2.value.replace(/\D/g, "").slice(0, 4); };
+      card.appendChild(p2);
+    }
+
+    const row = el("div", "row");
+    const save = el("button", "btn gold", "Save");
+    save.onclick = async () => {
+      if ((f.mode === "add" || f.mode === "pin") && (!/^\d{4}$/.test(f.pin1 || "") || f.pin1 !== f.pin2)) {
+        setMsg("PIN must be 4 digits and match both times.", "bad");
+        return;
+      }
+      try {
+        if (f.mode === "add") {
+          const r = await s.ask("POST", "/accounts/admin/people", { displayName: f.displayName.trim() || "Kid", avatar: f.avatar, color: f.color, pin: f.pin1 });
+          if (r.status >= 400) throw new Error(r.body?.message || "Couldn't add.");
+          setMsg("Added " + r.body.account.displayName + ".", "ok");
+        } else if (f.mode === "edit") {
+          const r = await s.ask("PATCH", "/accounts/admin/people/" + encodeURIComponent(f.person.id), { displayName: f.displayName.trim() || f.person.displayName, avatar: f.avatar, color: f.color });
+          if (r.status >= 400) throw new Error(r.body?.message || "Couldn't save.");
+          if (f.person.id === s.me.id && r.body?.account) s.meChanged(r.body.account);
+          setMsg("Updated " + f.displayName + ".", "ok");
+        } else if (f.mode === "pin") {
+          const r = await s.ask("POST", "/accounts/admin/people/" + encodeURIComponent(f.person.id) + "/reset-pin", { newPin: f.pin1 });
+          if (r.status >= 400) throw new Error(r.body?.message || "Couldn't reset PIN.");
+          setMsg("PIN changed. They're logged out everywhere.", "ok");
+        }
+        ui.form = null;
+        await loadAll();
+      } catch (e) {
+        setMsg(e.message === "NO_INTERNET" ? "No internet." : e.message, "bad");
+      }
+    };
+    const cancel = el("button", "btn", "Cancel");
+    cancel.onclick = () => { ui.form = null; render(); };
+    row.append(save, cancel);
+    card.appendChild(row);
+    return card;
+  }
+
+  function renderPeople() {
+    const wrap = el("div");
+    if (ui.form) {
+      wrap.appendChild(renderPersonForm());
+      return wrap;
+    }
+    if (ui.people.length >= 5) {
+      wrap.appendChild(el("div", "notice", "Full (5 of 5 people, including paused)."));
+    } else {
+      const add = el("button", "btn gold", "+ Add a kid (" + ui.people.length + "/5)");
+      add.style.marginBottom = "10px";
+      add.onclick = () => { ui.form = { mode: "add", displayName: "", avatar: "star", color: "green", pin1: "", pin2: "" }; render(); };
+      wrap.appendChild(add);
+    }
+
+    ui.people.forEach((p) => {
+      const c = el("div", "card");
+      const title = el("b", "", s.face(p.avatar) + " " + p.displayName + (p.role === "admin" ? " (Parent)" : "") + (!p.isActive ? " — Paused" : ""));
+      c.appendChild(title);
+      c.appendChild(el("div", "small", "Color: " + p.color));
+      const row = el("div", "row");
+      const ed = el("button", "btn", "Edit");
+      ed.onclick = () => { ui.form = { mode: "edit", person: p, displayName: p.displayName, avatar: p.avatar, color: p.color }; render(); };
+      row.appendChild(ed);
+      if (p.role !== "admin") {
+        const pinB = el("button", "btn", "New PIN");
+        pinB.onclick = () => { ui.form = { mode: "pin", person: p, pin1: "", pin2: "" }; render(); };
+        const unl = el("button", "btn", "Unlock");
+        unl.onclick = async () => {
+          await act("POST", "/accounts/admin/people/" + encodeURIComponent(p.id) + "/unlock", {}, "Unlocked " + p.displayName + ".");
+        };
+        const pause = el("button", "btn " + (p.isActive ? "" : "ok"), p.isActive ? "Pause" : "Bring back");
+        pause.onclick = async () => {
+          if (p.isActive && !confirm("Pause " + p.displayName + "? They'll be logged out and can come back anytime.")) return;
+          try {
+            const r = await s.ask("POST", "/accounts/admin/people/" + encodeURIComponent(p.id) + "/active", { isActive: !p.isActive });
+            if (r.status >= 400) throw new Error();
+            await loadAll();
+          } catch { setMsg("Couldn't update status.", "bad"); }
+        };
+        const del = el("button", "btn bad", "Remove");
+        del.onclick = async () => {
+          if (!confirm("Remove " + p.displayName + "?")) return;
+          try {
+            const r = await s.ask("DELETE", "/accounts/admin/people/" + encodeURIComponent(p.id));
+            if (r.status === 409 && r.body?.code === "PERSON_IN_USE") { setMsg("They've logged in before — pause them instead.", "bad"); return; }
+            if (r.status >= 400) throw new Error();
+            await loadAll();
+          } catch { setMsg("Couldn't remove.", "bad"); }
+        };
+        row.append(pinB, unl, pause, del);
+      }
+      c.appendChild(row);
+      wrap.appendChild(c);
+    });
+    return wrap;
+  }
+
+  function renderSwitches() {
+    const wrap = el("div");
+    if (!ui.switches.length) {
+      wrap.appendChild(el("div", "card", "No kids yet. The parent's buildings are always on."));
+      return wrap;
+    }
+    ui.switches.forEach((entry) => {
+      const p = ui.people.find((x) => x.id === entry.id);
+      const card = el("div", "card");
+      card.appendChild(el("b", "", (p ? s.face(p.avatar) + " " + p.displayName : entry.id)));
+      const grid = el("div", "sw-grid");
+      FEATURES.forEach(([fid, label]) => {
+        const isOn = Boolean(entry.features?.[fid]);
+        const b = el("button", "sw" + (isOn ? " on" : ""), label + " " + (isOn ? "ON" : "OFF"));
+        b.onclick = async () => {
+          const prev = isOn;
+          entry.features[fid] = !prev;
+          render();
+          try {
+            const r = await s.ask("PUT", "/switches/" + encodeURIComponent(entry.id) + "/" + encodeURIComponent(fid), { isOn: !prev });
+            if (r.status >= 400) throw new Error();
+          } catch {
+            entry.features[fid] = prev; // flip back if saving failed
+            setMsg("Couldn't save switch — flipped back.", "bad");
+          }
+        };
+        grid.appendChild(b);
+      });
+      card.appendChild(grid);
+      wrap.appendChild(card);
+    });
+    return wrap;
+  }
+
+  function renderMedia() {
+    const wrap = el("div");
+    if (ui.uploading) {
+      wrap.appendChild(el("div", "notice", "Sending files — please keep this page open."));
+    }
+
+    // Songs uploader
+    const sc = el("div", "card");
+    sc.appendChild(el("h3", "", "Add Songs (.mp3 / .m4a, max 15 MB)"));
+    const sFile = document.createElement("input");
+    sFile.type = "file";
+    sFile.accept = ".mp3,.m4a,audio/mpeg,audio/mp4";
+    sFile.multiple = true;
+    sFile.className = "input";
+    sFile.onchange = () => {
+      for (const f of sFile.files || []) {
+        const extOk = /\.(mp3|m4a)$/i.test(f.name);
+        if (!extOk || f.size > 15 * 1024 * 1024) {
+          setMsg(f.name + ": must be .mp3/.m4a and 15 MB or less.", "bad");
+          continue;
+        }
+        ui.uploadQueue.push({ id: s.newId(), kind: "song", file: f, title: titleFromName(f.name), artist: "", ownerId: "", status: "waiting", error: "" });
+      }
+      sFile.value = "";
+      render();
+    };
+    sc.appendChild(sFile);
+    wrap.appendChild(sc);
+
+    // Arcade uploader
+    const gc = el("div", "card");
+    gc.appendChild(el("h3", "", "Add Arcade Game (.sfc/.smc/.gba, max 40 MB)"));
+    const gFile = document.createElement("input");
+    gFile.type = "file";
+    gFile.accept = ".sfc,.smc,.gba";
+    gFile.className = "input";
+    gFile.onchange = () => {
+      const f = (gFile.files || [])[0];
+      if (f) {
+        const m = f.name.match(/\.(sfc|smc|gba)$/i);
+        if (!m || f.size > 40 * 1024 * 1024) {
+          setMsg(f.name + ": must be .sfc, .smc, or .gba and 40 MB or less.", "bad");
+        } else {
+          ui.uploadQueue.push({ id: s.newId(), kind: "game", file: f, title: titleFromName(f.name), console: m[1].toLowerCase() === "gba" ? "gba" : "snes", status: "waiting", error: "" });
+        }
+      }
+      gFile.value = "";
+      render();
+    };
+    gc.appendChild(gFile);
+    wrap.appendChild(gc);
+
+    // Shop uploader
+    const ic = el("div", "card");
+    ic.appendChild(el("h3", "", "Add Shop Item (picture)"));
+    const shName = el("input", "input");
+    shName.placeholder = "Item name";
+    const shKind = document.createElement("select");
+    shKind.className = "input";
+    [["wallpaper", "Wallpaper"], ["decoration", "Decoration"]].forEach(([v, l]) => {
+      const o = document.createElement("option"); o.value = v; o.textContent = l; shKind.appendChild(o);
+    });
+    const shPrice = el("input", "input");
+    shPrice.type = "number"; shPrice.min = "0"; shPrice.max = "1000"; shPrice.placeholder = "Price (0-1000)"; shPrice.value = "25";
+    const iFile = document.createElement("input");
+    iFile.type = "file"; iFile.accept = "image/*"; iFile.className = "input";
+    iFile.onchange = async () => {
+      const pic = (iFile.files || [])[0];
+      let f = null;
+      if (pic) {
+        try { f = new File([await shrink(pic, shKind.value === "decoration")], pic.name); }
+        catch { setMsg("Couldn't read that picture. Try another one.", "bad"); return; }
+      }
+      if (f) {
+        const price = Math.max(0, Math.min(1000, Number(shPrice.value) || 0));
+        ui.uploadQueue.push({ id: s.newId(), kind: "shop", file: f, title: shName.value.trim() || titleFromName(f.name), shopKind: shKind.value, price, status: "waiting", error: "" });
+      }
+      iFile.value = "";
+      render();
+    };
+    ic.append(shName, shKind, shPrice, iFile);
+    wrap.appendChild(ic);
+
+    // Queue
+    if (ui.uploadQueue.length) {
+      const qc = el("div", "card");
+      qc.appendChild(el("h3", "", "Upload Queue (" + ui.uploadQueue.length + ")"));
+      ui.uploadQueue.forEach((it) => {
+        const r = el("div", "q-row");
+        const left = el("div");
+        left.appendChild(el("b", "", it.title + " (" + it.kind + ")"));
+        if (it.error) left.appendChild(el("div", "small", it.error));
+        const stLabel = it.status === "waiting" ? "Waiting" : it.status === "sending" ? "Sending..." : it.status === "done" ? "Done" : "Didn't work";
+        r.append(left, el("span", "", stLabel));
+        qc.appendChild(r);
+        if (it.status === "waiting" || it.status === "failed") {
+          left.replaceChildren(el("b", "", it.kind === "song" ? "Song" : it.kind === "game" ? "Arcade game" : "Shop item"));
+          if (it.error) left.appendChild(el("div", "small", it.error));
+          const field = (key, hint) => {
+            const i = el("input", "input");
+            i.placeholder = hint; i.value = it[key]; i.maxLength = 80;
+            i.oninput = () => { it[key] = i.value; };
+            return i;
+          };
+          qc.appendChild(field("title", "Name"));
+          if (it.kind === "song") {
+            qc.appendChild(field("artist", "Who sings it? (optional)"));
+            const own = document.createElement("select");
+            own.className = "input";
+            [["", "For the whole family"], ...ui.people.map((p) => [p.id, "Only for " + p.displayName])].forEach(([v, l]) => {
+              const o = document.createElement("option"); o.value = v; o.textContent = l; o.selected = it.ownerId === v; own.appendChild(o);
+            });
+            own.onchange = () => { it.ownerId = own.value; };
+            qc.appendChild(own);
+          }
+          const rm = el("button", "btn", "Take off the list");
+          rm.style.marginTop = "6px";
+          rm.onclick = () => { ui.uploadQueue = ui.uploadQueue.filter((x) => x !== it); render(); };
+          qc.appendChild(rm);
+        }
+      });
+      const row = el("div", "row");
+      const go = el("button", "btn gold", "Send waiting");
+      go.disabled = ui.uploading;
+      go.onclick = () => runUploadQueue(false);
+      const retry = el("button", "btn", "Retry failed only");
+      retry.disabled = ui.uploading || !ui.uploadQueue.some((x) => x.status === "failed");
+      retry.onclick = () => runUploadQueue(true);
+      const clr = el("button", "btn", "Clear done");
+      clr.onclick = () => { ui.uploadQueue = ui.uploadQueue.filter((x) => x.status !== "done"); render(); };
+      row.append(go, retry, clr);
+      qc.appendChild(row);
+      wrap.appendChild(qc);
+    }
+
+    // Existing songs
+    const sl = el("div", "card");
+    sl.appendChild(el("h3", "", "Songs (" + ui.songs.length + ")"));
+    ui.songs.forEach((so) => {
+      const r = el("div", "q-row");
+      r.appendChild(el("span", "", so.title + (so.artist ? " — " + so.artist : "")));
+      const del = el("button", "btn bad", "Delete");
+      del.onclick = async () => {
+        if (!confirm("Delete song \"" + so.title + "\"?")) return;
+        act("DELETE", "/music/songs/" + encodeURIComponent(so.id));
+      };
+      const ren = el("button", "btn", "Edit");
+      ren.onclick = () => {
+        const title = prompt("Song name", so.title);
+        if (title === null || !title.trim()) return;
+        const artist = prompt("Who sings it?", so.artist || "");
+        if (artist === null) return;
+        act("PATCH", "/music/songs/" + encodeURIComponent(so.id), { title: title.trim(), artist: artist.trim() });
+      };
+      const who = so.ownerId ? ui.people.find((p) => p.id === so.ownerId) : null;
+      if (who) r.firstChild.append(" (only " + who.displayName + ")");
+      r.firstChild.style.flex = "1";
+      r.append(ren, del);
+      sl.appendChild(r);
+    });
+    wrap.appendChild(sl);
+
+    // Existing games
+    const gl = el("div", "card");
+    gl.appendChild(el("h3", "", "Arcade Games (" + ui.games.length + ")"));
+    ui.games.forEach((g) => {
+      const gc2 = el("div", "q-row");
+      gc2.style.flexDirection = "column";
+      gc2.style.alignItems = "stretch";
+      gc2.appendChild(el("b", "", g.title + " [" + g.console.toUpperCase() + "] · " + fmtBytes(g.sizeBytes) + (g.isHidden ? " · HIDDEN" : "")));
+      const row = el("div", "row");
+      const hideB = el("button", "btn", g.isHidden ? "Show all" : "Hide all");
+      hideB.onclick = async () => {
+        act("PATCH", "/arcade/games/" + encodeURIComponent(g.id), { isHidden: !g.isHidden });
+      };
+      const delB = el("button", "btn bad", "Delete");
+      delB.onclick = async () => {
+        if (!confirm("Delete game \"" + g.title + "\"?")) return;
+        act("DELETE", "/arcade/games/" + encodeURIComponent(g.id));
+      };
+      const renB = el("button", "btn", "Rename");
+      renB.onclick = () => {
+        const title = prompt("Game name", g.title);
+        if (title && title.trim()) act("PATCH", "/arcade/games/" + encodeURIComponent(g.id), { title: title.trim() });
+      };
+      const covFile = document.createElement("input");
+      covFile.type = "file"; covFile.accept = "image/*"; covFile.hidden = true;
+      const covB = el("button", "btn", g.hasCover ? "New cover" : "Add cover");
+      covB.onclick = () => covFile.click();
+      covFile.onchange = async () => {
+        const pic = (covFile.files || [])[0];
+        if (!pic) return;
+        try {
+          const small = await shrink(pic, false);
+          const r = await s.send("PUT", "/arcade/games/" + encodeURIComponent(g.id) + "/cover", small);
+          if (r.status >= 400) { setMsg(r.body?.message || "Couldn't add that cover.", "bad"); return; }
+          ui.msg = "Cover added to " + g.title + "."; ui.msgKind = "ok";
+          await loadAll();
+        } catch (e) { setMsg(e.message === "NO_INTERNET" ? "No internet right now." : "Couldn't read that picture. Try another one.", "bad"); }
+      };
+      row.append(hideB, renB, covB, delB, covFile);
+      gc2.appendChild(row);
+      const kids = ui.people.filter((p) => p.role !== "admin");
+      if (!g.isHidden && kids.length) {
+        const hiddenFrom = g.hiddenFrom || [];
+        const kRow = el("div", "row");
+        kRow.appendChild(el("span", "small", "Who sees it:"));
+        kids.forEach((k) => {
+          const off = hiddenFrom.includes(k.id);
+          const kb = el("button", "btn " + (off ? "bad" : "ok"), (off ? "🚫 " : "✅ ") + k.displayName);
+          kb.onclick = () => act("PATCH", "/arcade/games/" + encodeURIComponent(g.id), { hiddenFrom: off ? hiddenFrom.filter((x) => x !== k.id) : [...hiddenFrom, k.id] });
+          kRow.appendChild(kb);
+        });
+        gc2.appendChild(kRow);
+      }
+      gl.appendChild(gc2);
+    });
+    wrap.appendChild(gl);
+
+    // Existing shop items
+    const shl = el("div", "card");
+    shl.appendChild(el("h3", "", "Shop Items (" + ui.shopItems.length + ")"));
+    ui.shopItems.forEach((it) => {
+      const r = el("div", "q-row");
+      r.appendChild(el("span", "", it.name + " · " + it.price + " coins" + (it.isForSale ? "" : " (off shelf)")));
+      const tog = el("button", "btn", it.isForSale ? "Take out" : "Put in shop");
+      tog.onclick = () => act("PATCH", "/coins/items/" + encodeURIComponent(it.id), { isForSale: !it.isForSale });
+      const ed = el("button", "btn", "Edit");
+      ed.onclick = () => {
+        const name = prompt("Name", it.name);
+        if (name === null || !name.trim()) return;
+        const price = prompt("How many coins? (0 to 1000)", String(it.price));
+        if (price === null) return;
+        const n = Number(price);
+        if (!Number.isInteger(n) || n < 0 || n > 1000) { setMsg("The price has to be 0 to 1000.", "bad"); return; }
+        act("PATCH", "/coins/items/" + encodeURIComponent(it.id), { name: name.trim(), price: n });
+      };
+      r.firstChild.style.flex = "1";
+      r.append(ed, tog);
+      shl.appendChild(r);
+    });
+    wrap.appendChild(shl);
+
+    return wrap;
+  }
+
+  function renderBroken() {
+    const wrap = el("div");
+    if (!ui.reports.length) {
+      wrap.appendChild(el("div", "card", "Nothing broken reported."));
+      return wrap;
+    }
+    ui.reports.forEach((r) => {
+      const who = ui.people.find((p) => p.id === r.reporterId)?.displayName || "Removed person";
+      const c = el("div", "card");
+      c.appendChild(el("b", "", (r.isFixed ? "✅ Fixed: " : "🔧 ") + r.screen + " — " + who));
+      if (r.text) c.appendChild(el("div", "small", r.text));
+      c.appendChild(el("div", "small", r.createdAt ? new Date(r.createdAt).toLocaleString() : ""));
+      const row = el("div", "row");
+      const fx = el("button", "btn " + (r.isFixed ? "" : "ok"), r.isFixed ? "Mark not fixed" : "Mark fixed");
+      fx.onclick = async () => {
+        act("PATCH", "/broken/" + encodeURIComponent(r.id), { isFixed: !r.isFixed });
+      };
+      const del = el("button", "btn bad", "Delete");
+      del.onclick = async () => {
+        act("DELETE", "/broken/" + encodeURIComponent(r.id));
+      };
+      row.append(fx, del);
+      c.appendChild(row);
+      wrap.appendChild(c);
+    });
+    return wrap;
+  }
+
+  function renderSpace() {
+    const wrap = el("div");
+    const c = el("div", "card");
+    const total = ui.usage?.totalBytes || 0;
+    const quota = ui.usage?.quotaBytes || (8 * 1024 * 1024 * 1024);
+    const pct = Math.min(100, Math.round((total / quota) * 100));
+    c.appendChild(el("h3", "", "Storage: " + fmtBytes(total) + " of " + fmtBytes(quota) + " (" + pct + "%)"));
+    const bg = el("div", "bar-bg");
+    const fill = el("div", "bar-fill");
+    fill.style.width = pct + "%";
+    bg.appendChild(fill);
+    c.appendChild(bg);
+    const bk = ui.usage?.byKind || {};
+    [["song", "Songs"], ["game", "Arcade games"], ["image", "Images"], ["save", "Saves"]].forEach(([k, label]) => {
+      c.appendChild(el("div", "q-row", label + ": " + fmtBytes(bk[k] || 0)));
+    });
+    const backup = el("button", "btn gold", "📦 Backup (on computer)");
+    backup.style.marginTop = "12px";
+    backup.style.width = "100%";
+    backup.onclick = () => (s.open ? s.open("backup") : s.leave());
+    c.appendChild(backup);
+    wrap.appendChild(c);
+    return wrap;
+  }
+
+  function render() {
+    if (!root) return;
+    root.textContent = "";
+    const hero = el("div", "hero");
+    const hl = el("div");
+    hl.append(el("h1", "", "🧑‍💼 Parent stuff"), el("p", "", "People, switches, files & space"));
+    const tBtn = el("button", "btn", "Test");
+    tBtn.onclick = () => { ui.showTest = !ui.showTest; render(); };
+    hero.append(hl);
+    if (typeof pretend !== "undefined") hero.append(tBtn); // only on this building's own test page
+    root.appendChild(hero);
+
+    if (ui.showTest) root.appendChild(renderTestPanel());
+    if (ui.msg) root.appendChild(el("div", "notice " + ui.msgKind, ui.msg));
+
+    const tabs = el("div", "tabs");
+    [["people", "People"], ["switches", "What's on"], ["media", "Songs/Games/Shop"], ["broken", "Broken"], ["space", "Space"]].forEach(([k, label]) => {
+      const b = el("button", "tab" + (ui.tab === k ? " on" : ""), label);
+      b.onclick = () => { ui.tab = k; ui.form = null; ui.msg = ""; render(); };
+      tabs.appendChild(b);
+    });
+    root.appendChild(tabs);
+
+    if (ui.tab === "people") root.appendChild(renderPeople());
+    else if (ui.tab === "switches") root.appendChild(renderSwitches());
+    else if (ui.tab === "media") root.appendChild(renderMedia());
+    else if (ui.tab === "broken") root.appendChild(renderBroken());
+    else root.appendChild(renderSpace());
+  }
+
+  return {
+    id: "parent",
+    title: "Parent stuff",
+    open(box, streetRef) {
+      s = streetRef;
+      if (!s.me || s.me.role !== "admin") {
+        s.leave();
+        return;
+      }
+      if (!document.getElementById("style-parent")) {
+        const st = document.createElement("style");
+        st.id = "style-parent";
+        st.textContent = CSS;
+        document.head.appendChild(st);
+      }
+      box.textContent = "";
+      root = el("div");
+      root.id = "place-parent";
+      box.appendChild(root);
+      loadAll();
+    },
+    close() {
+      if (root) { root.remove(); root = null; }
+    },
+  };
+})();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Our Street</title>
-  <style>
+  <style id="street-css">
     :root {
       --bg-sky-top: #050914;
       --bg-sky-mid: #0e172a;
@@ -556,6 +556,22 @@
     }
     .test-flag input { width: 22px; height: 22px; }
   </style>
+  <!-- Inside a building the street's own styles are switched off, so nothing leaks either way. -->
+  <style>
+    html { background: #0e172a; }
+    body.inside { margin: 0; background: #0e172a; color: #f8fafc; font: 16px system-ui, sans-serif; overflow-x: hidden; -webkit-tap-highlight-color: transparent; }
+    body.inside * { box-sizing: border-box; }
+    body.inside .sky-decor, body.inside #test-bar, body.inside #app { display: none !important; }
+    #inside { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    #inside.full { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    #inside :where(button) { font: 600 16px system-ui, sans-serif; min-height: 48px; min-width: 48px; border-radius: 14px; border: 1px solid rgba(255,255,255,.16); background: #0f172a; color: #f8fafc; padding: 10px 14px; cursor: pointer; }
+    #inside-bar { display: flex; align-items: center; gap: 10px; padding: 10px; padding-top: max(10px, env(safe-area-inset-top, 0px)); flex-shrink: 0; position: sticky; top: 0; z-index: 20; background: #0e172a; border-bottom: 1px solid rgba(255,255,255,.16); }
+    #inside-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
+    #place { width: 100%; max-width: 520px; margin: 0 auto; }
+    #inside.full #place { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    #place > iframe { flex: 1; width: 100%; border: 0; }
+    #place > .inside-note { padding: 40px 16px; text-align: center; font-size: 18px; }
+  </style>
 </head>
 <body>
   <div class="sky-decor" aria-hidden="true">
@@ -572,6 +588,10 @@
   </div>
 
   <main id="app" role="main"></main>
+  <div id="inside" hidden style="display:none;">
+    <div id="inside-bar"><button id="inside-back" type="button">⬅️ Back</button><b id="inside-title"></b></div>
+    <div id="place"></div>
+  </div>
   <div id="test-drawer-root"></div>
 
   <script>
@@ -581,11 +601,14 @@
     /* ============================================================
        0. MODE TOGGLE & SAFE STORAGE
        ============================================================ */
-    const USE_MOCK = true;
+    // Pretend people and pretend buildings: only when the file is opened by itself, or with ?pretend
+    const USE_MOCK = location.protocol === "file:" || new URLSearchParams(location.search).has("pretend");
     const API_BASE = "";
     const LS_DEVICE = "ourstreet_deviceId_v1";
     const LS_TOKEN = "ourstreet_token_v1";
     const LS_MOCK = "ourstreet_mock_v1";
+    const LS_TIP = "ourstreet_homescreen_v1";
+    const LS_PLACE = "ourstreet_place_v1:";
 
     const _memStore = new Map();
     const safeStorage = {
@@ -697,7 +720,7 @@
         sessionAccountId: null,
         features: { ...ALL_FEATURES_ON },
         dots: { chat: 0, board: 0, games: 2, arcade: 0, music: 0, drawings: 0, rooms: 1, journals: 0, other: 0 },
-        coins: 50,
+        coins: 1000,
         isNewPhone: false,
         offline: false,
         failFeatures: false,
@@ -954,7 +977,7 @@
       featuresError: false,
       dots: null,
       coins: null,
-      comingSoonTitle: "",
+      streetNote: "",
       squirrelToast: "",
       squirrelSilly: false
     };
@@ -1018,6 +1041,12 @@
       if (lightUpDone || state.screen !== "LIGHT_UP") return;
       lightUpDone = true;
       if (lightUpTimer) { clearTimeout(lightUpTimer); lightUpTimer = null; }
+      if (!USE_MOCK && !safeStorage.get(LS_TIP)) {
+        // Once per phone: how to put the street on the home screen
+        safeStorage.set(LS_TIP, "1");
+        const already = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+        if (!already) return openPlace("setup", "homescreen");
+      }
       openHome();
     }
 
@@ -1057,7 +1086,7 @@
 
     function depthOf(screen) {
       if (screen === "HOME") return 0;
-      if (screen === "COMING_SOON") return 1;
+      if (screen === "PLACE") return 1 + (visit ? visit.backs.length : 0);
       if (screen === "PROFILES") return state.me ? 1 : 0;
       if (screen === "PIN") return state.me ? 2 : 1;
       return depth; // in-between screens don't move it
@@ -1080,7 +1109,12 @@
       const now = (e.state && e.state.depth) || 0;
       if (now === depth) return;                        // we moved it ourselves
       if (now > depth) return history.go(depth - now);  // forward button: stay put
+      if (state.screen === "PLACE" && visit && now > 0) {
+        for (let left = depth - now; left > 0 && visit; left--) goBackInside(true);
+        return;
+      }
       depth = now;
+      if (state.screen === "PLACE") return leavePlace();
       if (state.screen === "PIN" && now === depthOf("PROFILES")) return openProfiles(true);
       return state.me ? openHome() : openProfiles();
     });
@@ -1162,11 +1196,13 @@
         if (!r || !r.body) return true;
         if (r.body.code === "NOT_LOGGED_IN") {
           state.me = null;
+          dropPlaces();
           openProfiles();
           return false;
         }
         if (r.body.code === "ACCOUNT_OFF") {
           state.me = null;
+          dropPlaces();
           state.errorMsg = r.body.message;
           go("ACCOUNT_OFF");
           return false;
@@ -1187,6 +1223,7 @@
         if (fRes.value.body.ok) {
           state.features = fRes.value.body.features;
           state.featuresError = false;
+          if (!state.features.music) stopMusic();
         } else if (!isBackground) {
           state.features = null;
           state.featuresError = true;
@@ -1276,6 +1313,7 @@
 
         state.pinChecking = false;
         if (res.body.ok) {
+          dropPlaces(); // the next person gets their own
           state.me = res.body.account;
           state.pinDigits = "";
           if (res.body.pinWasReset) {
@@ -1324,6 +1362,7 @@
       isLoggingOut = true;
       try {
         await ApiClient.logout();
+        dropPlaces();
         state.me = null;
         state.features = null;
         state.dots = null;
@@ -1575,7 +1614,8 @@
             </div>
 
             ${list.length === 0
-              ? `<div class="street-empty-note">This site isn't set up yet.</div>`
+              ? `<div class="street-empty-note">This site isn't set up yet.</div>
+                 <button class="btn-primary" id="btn-setup" type="button" style="margin:12px;">🛠️ Set it up</button>`
               : `<div class="night-street">
                   ${list.map((p, idx) => {
                     const isLoggedIn = state.me && state.me.id === p.id;
@@ -1638,7 +1678,7 @@
                   <button class="key-btn" type="button" data-digit="0" ${state.pinChecking ? "disabled" : ""}>0</button>
                   <button class="key-btn key-action" type="button" id="btn-pin-del" ${state.pinChecking ? "disabled" : ""}>⌫ Del</button>
                 </div>
-                ${p.role !== "admin" ? `<p class="forgot-note">Forgot it? Ask your grown-up.</p>` : ""}
+                ${p.role !== "admin" ? `<p class="forgot-note">Forgot it? Ask your grown-up.</p>` : `<button class="btn-subtle" id="btn-forgot" type="button" style="width:100%;margin-top:10px;">Forgot it?</button>`}
               `}
             </div>
           </section>`;
@@ -1680,6 +1720,7 @@
               ${state.coins !== null ? `<div class="coin-pill">🪙 ${state.coins}</div>` : ""}
             </div>
 
+            ${state.streetNote ? `<div class="card" role="status" style="margin:12px;text-align:center;font-size:18px;font-weight:600;">${esc(state.streetNote)}</div>` : ""}
             ${state.featuresError ? `
               <div class="card" style="margin:12px;text-align:center;">
                 <p style="font-size:18px;font-weight:600;margin:0 0 12px;">Can't open the street right now</p>
@@ -1705,7 +1746,7 @@
                   const side = f.side === "left" ? "align-left" : "align-right";
                   const oppSide = side === "align-left" ? "align-right" : "align-left";
                   const lotContent = isOn ? `
-                    <button class="building-tap ${side}" type="button" data-place="${esc(f.label)}">
+                    <button class="building-tap ${side}" type="button" data-place="${esc(f.key)}">
                       ${count > 0 ? `<span class="badge-dot">${dotText(count)}</span>` : ""}
                       ${placeBuildingSvg(f.key, f.label, me)}
                     </button>
@@ -1740,20 +1781,6 @@
           </section>`;
       }
 
-      else if (state.screen === "COMING_SOON") {
-        html = `
-          <section class="screen pad-x">
-            <div>
-              <button class="btn-subtle btn-small" id="btn-cs-back" type="button">⬅️ Back to street</button>
-            </div>
-            <div class="card" style="text-align:center;margin-top:24px;">
-              <div style="font-size:48px;margin-bottom:8px;">🚧</div>
-              <h1 style="margin:0 0 8px;">${esc(state.comingSoonTitle)}</h1>
-              <p style="margin:0;color:var(--muted);font-size:18px;">Coming soon!</p>
-            </div>
-          </section>`;
-      }
-
       $app.innerHTML = html;
       bindEvents();
     }
@@ -1770,16 +1797,11 @@
       bind("lightup-skip", finishLightUp);
       bind("btn-retry-home", () => loadHomeData(false));
       bind("btn-switch", () => openProfiles());
-      bind("btn-cs-back", () => openHome());
+      bind("btn-setup", () => openPlace("setup", "setup"));
+      bind("btn-forgot", () => openPlace("setup", "recover"));
       bind("btn-squirrel", tapSquirrel);
-      bind("btn-parent-stuff", () => {
-        state.comingSoonTitle = "Parent stuff";
-        go("COMING_SOON");
-      });
-      bind("btn-broke", () => {
-        state.comingSoonTitle = "Something broke";
-        go("COMING_SOON");
-      });
+      bind("btn-parent-stuff", () => openPlace("parent"));
+      bind("btn-broke", () => openPlace("broken"));
 
       document.querySelectorAll("[data-house]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -1791,15 +1813,195 @@
         btn.addEventListener("click", () => handlePinDigit(btn.dataset.digit));
       });
       document.querySelectorAll("[data-place]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          state.comingSoonTitle = btn.dataset.place;
-          go("COMING_SOON");
-        });
+        btn.addEventListener("click", () => openPlace(btn.dataset.place));
       });
     }
 
     /* ============================================================
-       8. TEST DRAWER (Truly hidden & inactive when USE_MOCK === false)
+       8. INSIDE A BUILDING
+       Each one is its own page in buildings/. The street borrows its
+       script, hands it a spot to draw in and a "street" to talk to.
+       ============================================================ */
+    const $inside = document.getElementById("inside");
+    const $place = document.getElementById("place");
+    const $placeTitle = document.getElementById("inside-title");
+    const $streetCss = document.getElementById("street-css");
+    // These fill the phone and scroll inside. The rest scroll like a page.
+    const FULL_PLACES = ["chat", "board", "drawings", "rooms", "journals", "games"];
+    const PARENT_PLACES = ["parent", "backup"];
+    let places = {};      // the ones opened so far, for whoever is logged in
+    let visit = null;     // the one open right now
+    let streetScroll = 0;
+
+    function stopMusic() {
+      try { places.music?.player?.stop(); } catch (e) { console.error(e); }
+    }
+
+    function closeVisit() {
+      if (!visit) return;
+      const v = visit;
+      visit = null;
+      try { v.place?.close(); } catch (e) { console.error(e); }
+      $place.replaceChildren();
+      $inside.hidden = true;
+      $inside.style.display = "none";
+      document.body.classList.remove("inside");
+      $streetCss.media = "";
+    }
+
+    function dropPlaces() {
+      closeVisit();
+      stopMusic();
+      places = {};
+    }
+
+    function leavePlace(why) {
+      const v = visit;
+      if (!v) return;
+      closeVisit();
+      if (!v.me) {           // setting up, or a forgotten PIN: start fresh
+        dropPlaces();
+        return boot();
+      }
+      if (why === "closed") {
+        if (v.id === "music") stopMusic();
+        state.streetNote = "That's closed right now";
+        setTimeout(() => { state.streetNote = ""; if (state.screen === "HOME") render(); }, 4000);
+      }
+      openHome();
+      window.scrollTo(0, streetScroll);
+    }
+
+    // One step back inside. fromPhone: the phone's own back button already moved the history.
+    function goBackInside(fromPhone) {
+      const onBack = visit.backs.pop();
+      if (fromPhone) depth -= 1; else syncHistory("PLACE");
+      window.scrollTo(0, 0);
+      const oops = (e) => console.error(e);
+      try { Promise.resolve(onBack && onBack()).catch(oops); } catch (e) { oops(e); }
+    }
+
+    async function loadPlace(id) {
+      const res = await fetch("buildings/" + id + ".html");
+      if (!res.ok) throw new Error("NO_INTERNET");
+      const code = new DOMParser().parseFromString(await res.text(), "text/html").getElementById("building")?.textContent;
+      if (!code) throw new Error("NO_BUILDING");
+      return new Function(code + "\nreturn PLACE;")();
+    }
+
+    function makeStreet(v, start) {
+      const here = () => visit === v;
+      const mine = LS_PLACE + (v.me ? v.me.id : "nobody") + ":";
+      const talk = async (path, options) => {
+        let r;
+        try { r = await ApiClient._request(path, options); }
+        catch (_) { throw new Error("NO_INTERNET"); }
+        if (path.startsWith("/accounts/") && r.body?.ok && r.body.token) safeStorage.set(LS_TOKEN, r.body.token);
+        const gone = r.body?.code;
+        if (v.me && state.me?.id === v.me.id && (gone === "NOT_LOGGED_IN" || gone === "ACCOUNT_OFF")) {
+          state.me = null;
+          dropPlaces();
+          if (gone === "ACCOUNT_OFF") { state.errorMsg = r.body.message; go("ACCOUNT_OFF"); }
+          else openProfiles();
+        }
+        return r;
+      };
+      return {
+        start,
+        get me() { return state.me && v.me && state.me.id === v.me.id ? state.me : v.me; },
+        get people() { return state.profiles; },
+        get features() { return state.features || {}; },
+        ask: (method, path, body) => talk(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+        send: (method, path, blob) => talk(path, { method, body: blob, headers: { "Content-Type": blob.type || "application/octet-stream" } }),
+        link: (path) => API_BASE + path,
+        newId() {
+          if (crypto.randomUUID) return crypto.randomUUID();
+          const b = crypto.getRandomValues(new Uint8Array(16));
+          b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+          return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+        },
+        face: getAvatar,
+        keep(name, value) {
+          try {
+            if (value === null || value === undefined) localStorage.removeItem(mine + name);
+            else localStorage.setItem(mine + name, JSON.stringify(value));
+            return true;
+          } catch (_) { return false; }
+        },
+        kept(name) {
+          try { return JSON.parse(localStorage.getItem(mine + name)); } catch (_) { return null; }
+        },
+        deeper(onBack) { if (here()) { v.backs.push(onBack); syncHistory("PLACE"); } },
+        back() { if (here()) { if (v.backs.length) goBackInside(false); else leavePlace(); } },
+        title(text) { if (here()) $placeTitle.textContent = text; },
+        leave(why) { if (here()) leavePlace(why); },
+        open(id, nextStart) { if (here()) openPlace(id, nextStart); },
+        meChanged(account) {
+          if (!state.me || !account || account.id !== state.me.id) return;
+          state.me = { ...state.me, ...account };
+          state.profiles = state.profiles.map((p) => (p.id === account.id ? { ...p, ...account } : p));
+        },
+        stopMusic
+      };
+    }
+
+    async function openPlace(id, start) {
+      if (PARENT_PLACES.includes(id) && start !== "restore" && state.me?.role !== "admin") return;
+      if (!visit) streetScroll = window.scrollY;
+      closeVisit();
+      const v = visit = { id, me: state.me, place: null, backs: [] };
+      $streetCss.media = "not all";
+      document.body.classList.add("inside");
+      $inside.hidden = false;
+      $inside.style.display = "";
+      $inside.className = USE_MOCK || FULL_PLACES.includes(id) ? "full" : "";
+      $placeTitle.textContent = "";
+      const note = document.createElement("div");
+      note.className = "inside-note";
+      note.textContent = "Opening…";
+      $place.replaceChildren(note);
+      go("PLACE");
+      window.scrollTo(0, 0);
+
+      if (USE_MOCK) {        // pretend: the building's own test page
+        const frame = document.createElement("iframe");
+        frame.src = "buildings/" + id + ".html";
+        frame.title = id;
+        $placeTitle.textContent = "Back to street";
+        $place.replaceChildren(frame);
+        return;
+      }
+
+      try {
+        const people = ApiClient.getProfiles().then((r) => { if (r.body.ok) state.profiles = r.body.profiles; });
+        if (state.profiles.length || !v.me) people.catch(() => {}); else await people;
+        const place = places[id] || await loadPlace(id);
+        if (visit !== v) return;
+        v.place = places[id] = place;
+      } catch (e) {
+        if (visit !== v) return;
+        console.error(e);
+        note.textContent = "Can't open this right now. Is there internet?";
+        const again = document.createElement("button");
+        again.type = "button";
+        again.textContent = "🔄 Try again";
+        again.style.cssText = "display:block;margin:16px auto 0;";
+        again.onclick = () => openPlace(id, start);
+        note.append(again);
+        return;
+      }
+      $place.replaceChildren();
+      $placeTitle.textContent = v.place.title;
+      v.place.open($place, makeStreet(v, start));
+    }
+
+    document.getElementById("inside-back").addEventListener("click", () => {
+      if (!visit) return;
+      if (visit.backs.length) goBackInside(false); else leavePlace();
+    });
+
+    /* ============================================================
+       9. TEST DRAWER (Truly hidden & inactive when USE_MOCK === false)
        ============================================================ */
     const $testBar = document.getElementById("test-bar");
     const $testFab = document.getElementById("test-fab");

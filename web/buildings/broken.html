@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Something broke</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; padding-bottom:env(safe-area-inset-bottom); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; padding-top:max(10px, env(safe-area-inset-top)); border-bottom:1px solid var(--line); }
+  #place { max-width:520px; margin:0 auto; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back">⬅️ Back</button><b id="title"></b></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    empty: false,
+    lots: false,
+    reports: [
+      { id: "r1", reporterId: "kid1", screen: "games", text: "Battleship froze once", isFixed: true, fixedAt: new Date(Date.now() - 3600e3).toISOString(), createdAt: new Date(Date.now() - 86400e3).toISOString() },
+      { id: "r2", reporterId: "kid1", screen: "music", text: "", isFixed: false, fixedAt: null, createdAt: new Date(Date.now() - 7200e3).toISOString() },
+    ],
+    readNotices: [],
+    answers: {},
+  };
+
+  pretend.answers["POST /broken"] = (body) => {
+    const id = body?.id || street.newId();
+    const existing = pretend.reports.find((r) => r.id === id);
+    if (existing) return { status: 200, body: { ok: true, report: existing } };
+    const rep = {
+      id,
+      reporterId: street.me.id,
+      screen: String(body?.screen || "other"),
+      text: String(body?.text || "").slice(0, 500),
+      isFixed: false,
+      fixedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    pretend.reports.unshift(rep);
+    return { status: 200, body: { ok: true, report: rep } };
+  };
+  pretend.answers["GET /broken/mine"] = () => {
+    if (pretend.empty) return { status: 200, body: { ok: true, reports: [] } };
+    let list = pretend.reports.filter((r) => r.reporterId === street.me.id);
+    if (pretend.lots) {
+      for (let i = 1; i <= 20; i++) {
+        list.push({ id: "lot_" + i, reporterId: street.me.id, screen: i % 2 ? "chat" : "drawings", text: i % 3 === 0 ? "" : "Test report #" + i, isFixed: i % 2 === 0, fixedAt: i % 2 === 0 ? new Date().toISOString() : null, createdAt: new Date(Date.now() - i * 3600e3).toISOString() });
+      }
+    }
+    return { status: 200, body: { ok: true, reports: list } };
+  };
+  pretend.answers["POST /notices/read"] = (body) => {
+    if (body?.key && !pretend.readNotices.includes(body.key)) pretend.readNotices.push(body.key);
+    return { status: 200, body: { ok: true } };
+  };
+
+  const street = {
+    me: { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" },
+    people: [
+      { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue", isActive: true },
+      { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green", isActive: true },
+    ],
+    features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    start: null,
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 1200 : 180));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Nothing pretend" } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) { return path; },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2) + Date.now(); },
+    face(name) { return { fox:"🦊", rocket:"🚀" }[name] ?? "🏠"; },
+    keep(name, value) {
+      const key = (this.me?.id ?? "nobody") + ":" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem((this.me?.id ?? "nobody") + ":" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave() { backs.length = 0; PLACE.close(); document.getElementById("place").textContent = "(back on the street)"; },
+    meChanged(account) { Object.assign(this.me, account); },
+  };
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+const PLACE = (() => {
+  const CSS = `
+    #place-broken { --neon:#facc15; --wall:#0f172a; --card:#111c33; --line:rgba(255,255,255,.16); --soft:#cbd5e1; --ok:#4ade80; --bad:#f87171; color:#f8fafc; font:16px system-ui,sans-serif; padding:12px 12px calc(24px + env(safe-area-inset-bottom)); max-width:520px; margin:0 auto; overflow-x:hidden; }
+    #place-broken * { box-sizing:border-box; }
+    #place-broken .hero { background:linear-gradient(135deg, var(--wall), #1e293b); border:2px solid var(--neon); border-radius:18px; padding:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+    #place-broken .hero h1 { margin:0; font-size:20px; }
+    #place-broken .hero p { margin:2px 0 0; font-size:14px; color:var(--soft); }
+    #place-broken .grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-bottom:12px; }
+    #place-broken .pick { min-height:56px; border-radius:14px; border:2px solid var(--line); background:var(--card); color:#f8fafc; font:600 16px system-ui,sans-serif; padding:10px; text-align:left; display:flex; align-items:center; gap:8px; }
+    #place-broken .pick.on { border-color:var(--neon); background:#29220a; }
+    #place-broken .area { width:100%; min-height:84px; border-radius:14px; border:1px solid var(--line); background:#020617; color:#f8fafc; font:16px system-ui,sans-serif; padding:10px 12px; resize:vertical; }
+    #place-broken .send { width:100%; min-height:56px; border-radius:16px; border:2px solid var(--neon); background:var(--neon); color:#0f172a; font:700 18px system-ui,sans-serif; margin-top:10px; }
+    #place-broken .send:disabled { opacity:.5; }
+    #place-broken .btn { min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:#f8fafc; font:600 16px system-ui,sans-serif; padding:8px 12px; }
+    #place-broken .notice { background:#1e293b; border:1px solid var(--neon); color:#fef9c3; border-radius:14px; padding:10px 12px; margin:10px 0; }
+    #place-broken .notice.ok { border-color:var(--ok); color:#dcfce7; background:#052e16; }
+    #place-broken .notice.bad { border-color:var(--bad); color:#fee2e2; background:#450a0a; }
+    #place-broken .list { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+    #place-broken .item { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; }
+    #place-broken .item.fixed { border-color:var(--ok); background:#072716; }
+    #place-broken .badge { display:inline-block; border-radius:999px; padding:2px 9px; font-size:13px; font-weight:700; margin-left:6px; background:#334155; color:#f8fafc; }
+    #place-broken .badge.ok { background:var(--ok); color:#052e16; }
+    #place-broken .small { font-size:14px; color:var(--soft); margin-top:4px; }
+    #place-broken .test-panel { background:#020617; border:1px dashed var(--line); border-radius:14px; padding:10px; margin-bottom:12px; }
+    #place-broken .test-panel label { display:inline-flex; align-items:center; gap:6px; margin-right:10px; margin-bottom:6px; font-size:14px; color:var(--soft); min-height:36px; }
+  `;
+
+  const SCREENS = [
+    ["chat", "💬 Chat"],
+    ["board", "📋 Family Board"],
+    ["drawings", "🎨 Drawing"],
+    ["rooms", "🏠 My Room"],
+    ["journals", "📓 Journal"],
+    ["games", "🎲 Games"],
+    ["music", "🎶 Music"],
+    ["arcade", "🕹️ Arcade"],
+    ["other", "❓ Other"],
+  ];
+
+  function screenLabel(id) {
+    const f = SCREENS.find(([k]) => k === id);
+    return f ? f[1] : id;
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  let root = null;
+  let s = null;
+  let ui = {
+    selected: "",
+    text: "",
+    sending: false,
+    msg: "",
+    msgKind: "",
+    reports: [],
+    pending: [],
+    clearedFixed: new Set(),
+    showTest: false,
+  };
+
+  function loadPending() {
+    const kept = s.kept("broken:pending");
+    ui.pending = Array.isArray(kept) ? kept : [];
+  }
+
+  function savePending() {
+    s.keep("broken:pending", ui.pending.length ? ui.pending : null);
+  }
+
+  async function loadMine() {
+    try {
+      const res = await s.ask("GET", "/broken/mine");
+      if (res.status < 400 && Array.isArray(res.body?.reports)) {
+        ui.reports = res.body.reports;
+        for (const r of ui.reports) {
+          if (r.isFixed && !ui.clearedFixed.has(r.id)) {
+            ui.clearedFixed.add(r.id);
+            s.ask("POST", "/notices/read", { key: "fixed:" + r.id }).catch(() => {});
+          }
+        }
+      }
+      ui.loadFailed = res.status >= 400;
+    } catch { ui.loadFailed = true; }
+    ui.loaded = true;
+    render();
+  }
+
+  async function sendPayload(payload) {
+    ui.sending = true;
+    ui.msg = "";
+    render();
+    try {
+      const res = await s.ask("POST", "/broken", payload);
+      if (res.status === 400) {
+        // Sending the same thing again won't help, so don't keep it waiting
+        ui.pending = ui.pending.filter((p) => p.id !== payload.id);
+        savePending();
+        ui.msg = res.body?.message || "That one couldn't be sent.";
+        ui.msgKind = "bad";
+        return;
+      }
+      if (res.status >= 400) throw new Error(res.body?.message || "Couldn't send.");
+      ui.pending = ui.pending.filter((p) => p.id !== payload.id);
+      savePending();
+      if (res.body?.report) {
+        ui.reports = [res.body.report, ...ui.reports.filter((r) => r.id !== res.body.report.id)];
+      }
+      ui.selected = "";
+      ui.text = "";
+      ui.msg = "Sent! Your grown-up will see it.";
+      ui.msgKind = "ok";
+    } catch (e) {
+      if (!ui.pending.find((p) => p.id === payload.id)) {
+        ui.pending.unshift(payload);
+        savePending();
+        ui.selected = "";
+        ui.text = "";
+      }
+      ui.msg = e.message === "NO_INTERNET"
+        ? "No internet right now. Saved on this phone — tap Try again."
+        : "Couldn't send right now. Saved on this phone.";
+      ui.msgKind = "bad";
+    } finally {
+      ui.sending = false;
+      render();
+    }
+  }
+
+  function renderTestPanel() {
+    const box = el("div", "test-panel");
+    const addChk = (label, checked, onChange) => {
+      const l = el("label");
+      const c = document.createElement("input");
+      c.type = "checkbox";
+      c.checked = checked;
+      c.onchange = () => { onChange(c.checked); loadMine(); };
+      l.append(c, document.createTextNode(" " + label));
+      box.appendChild(l);
+    };
+    if (typeof pretend !== "undefined") {
+      addChk("No internet", pretend.offline, (v) => { pretend.offline = v; });
+      addChk("Slow internet", pretend.slow, (v) => { pretend.slow = v; });
+      addChk("Nothing here", pretend.empty, (v) => { pretend.empty = v; });
+      addChk("Lots of reports", pretend.lots, (v) => { pretend.lots = v; });
+    }
+    return box;
+  }
+
+  function render() {
+    if (!root) return;
+    root.textContent = "";
+
+    const hero = el("div", "hero");
+    const hl = el("div");
+    hl.append(el("h1", "", "🛠️ Something broke"), el("p", "", "Tap what broke, then tap Send"));
+    const tBtn = el("button", "btn", "Test");
+    tBtn.onclick = () => { ui.showTest = !ui.showTest; render(); };
+    hero.append(hl);
+    if (typeof pretend !== "undefined") hero.append(tBtn); // only on this building's own test page
+    root.appendChild(hero);
+
+    if (ui.showTest) root.appendChild(renderTestPanel());
+    if (ui.msg) root.appendChild(el("div", "notice " + ui.msgKind, ui.msg));
+
+    const grid = el("div", "grid");
+    SCREENS.forEach(([id, label]) => {
+      const b = el("button", "pick" + (ui.selected === id ? " on" : ""), label);
+      b.onclick = () => { ui.selected = id; render(); };
+      grid.appendChild(b);
+    });
+    root.appendChild(grid);
+
+    const ta = document.createElement("textarea");
+    ta.className = "area";
+    ta.maxLength = 500;
+    ta.placeholder = "What happened? (optional)";
+    ta.value = ui.text;
+    const count = el("div", "small", ui.text.length + "/500");
+    ta.oninput = () => { ui.text = ta.value; count.textContent = ui.text.length + "/500"; };
+    root.append(ta, count);
+
+    const sendBtn = el("button", "send", ui.sending ? "Sending..." : "Send");
+    sendBtn.disabled = !ui.selected || ui.sending;
+    sendBtn.onclick = () => sendPayload({ id: s.newId(), screen: ui.selected, text: ui.text.trim() });
+    root.appendChild(sendBtn);
+
+    if (ui.pending.length) {
+      root.appendChild(el("h2", "", "Waiting to send"));
+      const pl = el("div", "list");
+      ui.pending.forEach((p) => {
+        const card = el("div", "item");
+        card.appendChild(el("b", "", screenLabel(p.screen)));
+        if (p.text) card.appendChild(el("div", "small", p.text));
+        const r = el("button", "btn", "Try again");
+        r.style.marginTop = "8px";
+        r.onclick = () => sendPayload(p);
+        card.appendChild(r);
+        pl.appendChild(card);
+      });
+      root.appendChild(pl);
+    }
+
+    const secTitle = el("h2", "", "Ones you sent");
+    secTitle.style.marginTop = "18px";
+    root.appendChild(secTitle);
+    if (!ui.reports.length) {
+      const none = el("div", "item", !ui.loaded ? "Looking…" : ui.loadFailed ? "Couldn't load these right now." : "Nothing sent yet.");
+      if (ui.loadFailed) {
+        const again = el("button", "btn", "Try again");
+        again.style.marginLeft = "8px";
+        again.onclick = loadMine;
+        none.appendChild(again);
+      }
+      root.appendChild(none);
+    } else {
+      const list = el("div", "list");
+      ui.reports.forEach((r) => {
+        const card = el("div", "item" + (r.isFixed ? " fixed" : ""));
+        const top = el("div");
+        top.appendChild(el("b", "", screenLabel(r.screen)));
+        top.appendChild(el("span", "badge" + (r.isFixed ? " ok" : ""), r.isFixed ? "🎉 Fixed!" : "Waiting"));
+        card.appendChild(top);
+        if (r.text) card.appendChild(el("div", "small", r.text));
+        if (r.createdAt) card.appendChild(el("div", "small", new Date(r.createdAt).toLocaleString()));
+        list.appendChild(card);
+      });
+      root.appendChild(list);
+    }
+  }
+
+  return {
+    id: "broken",
+    title: "Something broke",
+    open(box, streetRef) {
+      s = streetRef;
+      if (!document.getElementById("style-broken")) {
+        const st = document.createElement("style");
+        st.id = "style-broken";
+        st.textContent = CSS;
+        document.head.appendChild(st);
+      }
+      box.textContent = "";
+      root = el("div");
+      root.id = "place-broken";
+      box.appendChild(root);
+      loadPending();
+      render();
+      loadMine();
+    },
+    close() {
+      if (root) { root.remove(); root = null; }
+    },
+  };
+})();
+</script>
+</body>
+</html>

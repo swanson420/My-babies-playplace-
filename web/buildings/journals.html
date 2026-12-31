@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Building test — Journal</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; overflow-x:hidden; }
+  body { display:flex; flex-direction:column; padding-top:env(safe-area-inset-top, 0px); padding-bottom:env(safe-area-inset-bottom, 0px); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; flex-shrink:0; }
+  #bar #title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:18px; }
+  #place { flex:1; min-height:0; width:100%; max-width:520px; margin:0 auto; display:flex; flex-direction:column; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back" type="button">⬅️ Back</button><b id="title"></b><button id="test-toggle" type="button" style="font-size:14px;padding:8px 10px;">🧪 Test</button></div>
+<div id="test-panel" hidden style="max-width:520px;width:100%;margin:0 auto;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px;background:#090d1a;border-bottom:1px solid rgba(255,255,255,.16);"></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    empty: false,
+    lots: false,
+    featureOff: false,
+    conflictNext: false,
+    conflictDeleted: false,
+    pinResetAt: null,
+    answers: {},
+    state: null,
+  };
+
+  function makePretendJournalState() {
+    const now = Date.now();
+    return {
+      entries: [
+        { id: "j1", text: "Built a fort in the living room today and ate popcorn inside.", mood: "😄", createdAt: now - 3600000, updatedAt: now - 3600000 },
+        { id: "j2", text: "Learned how to ride without training wheels on the sidewalk!", mood: "🤩", createdAt: now - 86400000, updatedAt: now - 86400000 },
+        { id: "j_stuck", text: "", mood: null, cannotOpen: true, createdAt: now - 86400000 * 3, updatedAt: now - 86400000 * 3 },
+      ],
+    };
+  }
+  pretend.state = makePretendJournalState();
+
+  function pretendLotsEntries() {
+    const now = Date.now() - 100000;
+    const moods = ["😀", "😊", "😴", "🤔", "🎉", null];
+    const out = [];
+    for (let i = 1; i <= 25; i++) {
+      out.push({ id: "lot_j_" + i, text: "Treehouse entry #" + (26 - i) + " — listening to crickets under the lantern.", mood: moods[i % moods.length], createdAt: now - i * 3600000, updatedAt: now - i * 3600000 });
+    }
+    return out;
+  }
+
+  const street = {
+    me: { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" },
+    people: [{ id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green", isActive: true }],
+    features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    start: null,
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 1200 : 160));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      if (pretend.featureOff || !this.features.journals) {
+        return { status: 403, body: { ok: false, code: "FEATURE_OFF", message: "Journal is closed right now." } };
+      }
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Nothing pretend for " + method + " " + path } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) { return path; },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id_" + Math.random().toString(36).slice(2) + Date.now().toString(36); },
+    face(name) { return { fox:"🦊", owl:"🦉", panda:"🐼", lion:"🦁", dragon:"🐲", unicorn:"🦄", rocket:"🚀", star:"⭐", cat:"🐱", bear:"🐻", frog:"🐸" }[name] ?? "🏠"; },
+    keep(name, value) {
+      const key = (this.me?.id ?? "nobody") + ":" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem((this.me?.id ?? "nobody") + ":" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave(why) {
+      backs.length = 0;
+      PLACE.close();
+      document.getElementById("place").textContent = why === "closed" ? "That's closed right now" : "(back on the street)";
+    },
+    meChanged(account) { Object.assign(this.me, account); },
+  };
+
+  pretend.answers["GET /journals"] = (body, path) => {
+    const params = new URLSearchParams(path.split("?")[1] || "");
+    const before = params.has("before") ? Number(params.get("before")) : null;
+    if (pretend.empty) return { status: 200, body: { ok: true, entries: [], pinResetAt: pretend.pinResetAt } };
+    const all = pretend.lots ? pretendLotsEntries() : [...pretend.state.entries];
+    all.sort((a, b) => b.createdAt - a.createdAt);
+    const filtered = before !== null ? all.filter((e) => e.createdAt < before) : all;
+    return { status: 200, body: { ok: true, entries: filtered.slice(0, 20), pinResetAt: pretend.pinResetAt } };
+  };
+
+  pretend.answers["PUT /journals/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    if (pretend.conflictNext) {
+      pretend.conflictNext = false;
+      const existing = pretend.state.entries.find((e) => e.id === id);
+      if (pretend.conflictDeleted) {
+        pretend.conflictDeleted = false;
+        pretend.state.entries = pretend.state.entries.filter((e) => e.id !== id);
+      } else if (existing) {
+        existing.text = existing.text + "\n[Edited on another phone!]";
+        existing.updatedAt = Date.now();
+      }
+      return { status: 409, body: { ok: false, code: "CHANGED_ELSEWHERE", message: "This page changed on another phone." } };
+    }
+    const text = typeof body?.text === "string" ? body.text : "";
+    if (!text.trim() || [...text].length > 20000) {
+      return { status: 400, body: { ok: false, code: "INVALID_ENTRY", message: "Write between 1 and 20,000 characters." } };
+    }
+    let entry = pretend.state.entries.find((e) => e.id === id);
+    if (entry?.cannotOpen) {
+      return { status: 409, body: { ok: false, code: "CANNOT_OPEN", message: "This page is stuck and can't be overwritten." } };
+    }
+    if (entry && body.basedOn !== null && body.basedOn !== entry.updatedAt) {
+      return { status: 409, body: { ok: false, code: "CHANGED_ELSEWHERE", message: "This page changed on another phone." } };
+    }
+    const now = Date.now();
+    if (entry) {
+      entry.text = text;
+      entry.mood = body.mood ?? null;
+      entry.updatedAt = Math.max(now, entry.updatedAt + 1);
+    } else {
+      entry = { id, text, mood: body.mood ?? null, createdAt: now, updatedAt: now };
+      pretend.state.entries.unshift(entry);
+    }
+    return { status: 200, body: { ok: true, entry } };
+  };
+
+  pretend.answers["DELETE /journals/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    pretend.state.entries = pretend.state.entries.filter((e) => e.id !== id);
+    return { status: 200, body: { ok: true } };
+  };
+
+  function renderTestPanel() {
+    const panel = document.getElementById("test-panel");
+    panel.innerHTML = "";
+    [
+      { key: "offline", label: "No internet" },
+      { key: "slow", label: "Slow internet" },
+      { key: "empty", label: "Nothing yet" },
+      { key: "lots", label: "Lots (25 pages)" },
+      { key: "featureOff", label: "Journal off" },
+    ].forEach((t) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = (pretend[t.key] ? "● " : "○ ") + t.label;
+      b.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;" + (pretend[t.key] ? "border-color:#fbbf24;color:#fbbf24;" : "");
+      b.onclick = () => {
+        pretend[t.key] = !pretend[t.key];
+        if (t.key === "featureOff") street.features.journals = !pretend.featureOff;
+        renderTestPanel();
+      };
+      panel.appendChild(b);
+    });
+    const cf = document.createElement("button");
+    cf.type = "button";
+    cf.textContent = "Arm conflict";
+    cf.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;border-color:#f87171;";
+    cf.onclick = () => { pretend.conflictNext = true; pretend.conflictDeleted = false; };
+    const pr = document.createElement("button");
+    pr.type = "button";
+    pr.textContent = "Trigger PIN reset";
+    pr.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;border-color:#c084fc;";
+    pr.onclick = () => { pretend.pinResetAt = Date.now() + 1000; };
+    panel.append(cf, pr);
+  }
+
+  document.getElementById("test-toggle").onclick = () => {
+    const p = document.getElementById("test-panel");
+    p.hidden = !p.hidden;
+    if (!p.hidden) renderTestPanel();
+  };
+
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+  const PLACE = {
+    id: "journals",
+    title: "Journal",
+    _state: null,
+
+    open(box, street) {
+      this.close();
+
+      const MOODS = ["😀", "😄", "🤩", "😊", "😌", "🤔", "😢", "😤", "😴", "🎉"];
+      const MAX_CHARS = 20000;
+      const LAST_OPEN_KEY = "journals:lastOpen";
+      const DRAFT_PREFIX = "journals:draft:";
+
+      const state = {
+        alive: true,
+        box,
+        street,
+        root: null,
+        screen: "list", // "list" | "page"
+        entries: [],
+        hasOlder: false,
+        pinNotice: null,
+        active: null, // { id, text, mood, basedOn, isNew, cannotOpen }
+        dirty: false,
+        saving: false,
+        deleting: false,
+        saveTimer: null,
+        currentRev: 0,
+        savedRev: 0,
+        statusText: "",
+        gen: 0,
+      };
+      this._state = state;
+
+      box.innerHTML = "";
+      const root = document.createElement("div");
+      root.id = "place-journals";
+      const style = document.createElement("style");
+      style.textContent = `
+        #place-journals {
+          flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column;
+          background:
+            radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, .28), transparent 55%),
+            linear-gradient(180deg, #1c1004 0%, #451a03 55%, #1e1307 100%);
+          border: 2px solid #fbbf24; border-radius: 18px 18px 0 0;
+          color: #f8fafc; font: 16px/1.4 system-ui, sans-serif; overflow: hidden; position: relative;
+        }
+        #place-journals * { box-sizing: border-box; }
+        #place-journals button {
+          font: 600 16px system-ui, sans-serif; min-height: 48px; min-width: 48px;
+          border-radius: 14px; border: 1.5px solid rgba(255,255,255,.2); background: #090d1a;
+          color: #f8fafc; padding: 8px 12px; cursor: pointer;
+        }
+        #place-journals button:disabled { opacity: .5; cursor: default; }
+        #place-journals .jr-head {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          padding: 10px 12px; background: rgba(9,13,26,.94); border-bottom: 1.5px solid rgba(251,191,36,.5); flex-shrink: 0;
+        }
+        #place-journals .jr-sign { color: #fbbf24; font-weight: 800; text-shadow: 0 0 10px rgba(251,191,36,.75); }
+        #place-journals .jr-new { background: #d97706; border-color: #fef08a; color: #090d1a; font-weight: 800; }
+        #place-journals .jr-privacy { font-size: 13px; color: #fef08a; text-align: center; padding: 6px 10px; background: rgba(9,13,26,.7); flex-shrink: 0; }
+        #place-journals .jr-notice { margin: 8px 12px 0; padding: 10px 12px; border-radius: 12px; background: rgba(76,29,149,.9); border: 1.5px solid #c084fc; font-size: 14px; color: #f3e8ff; }
+        #place-journals .jr-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+        #place-journals .jr-card {
+          width: 100%; text-align: left; background: #fef9c3; color: #0f172a; border: 2px solid #fbbf24;
+          border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px;
+        }
+        #place-journals .jr-card.stuck { background: #334155; color: #e2e8f0; border-color: #94a3b8; }
+        #place-journals .jr-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; opacity: .82; }
+        #place-journals .jr-snippet { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #place-journals .jr-moods { display: flex; gap: 6px; overflow-x: auto; padding: 8px 10px; flex-shrink: 0; background: rgba(9,13,26,.78); }
+        #place-journals .jr-mood { min-width: 48px; min-height: 48px; padding: 4px; font-size: 24px; border-radius: 12px; }
+        #place-journals .jr-mood.sel { background: #fbbf24; border-color: #fff; }
+        #place-journals .jr-editor {
+          flex: 1; min-height: 0; width: 100%; border: none; outline: none; resize: none;
+          background: #fef9c3; color: #0f172a; font: 17px/1.55 system-ui, sans-serif; padding: 14px;
+        }
+        #place-journals .jr-foot {
+          display: flex; justify-content: space-between; align-items: center; gap: 8px;
+          padding: 6px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+          background: rgba(9,13,26,.95); border-top: 1.5px solid rgba(251,191,36,.4); font-size: 13px; color: #fef08a; flex-shrink: 0;
+        }
+        #place-journals .jr-modal-bd { position: absolute; inset: 0; background: rgba(5,9,20,.88); z-index: 40; display: flex; align-items: center; justify-content: center; padding: 12px; }
+        #place-journals .jr-modal { width: 100%; max-width: 460px; max-height: 92%; overflow-y: auto; background: #090d1a; border: 2px solid #fbbf24; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+        #place-journals .jr-diff { background: #0f172a; border: 1px solid rgba(255,255,255,.2); border-radius: 10px; padding: 10px; white-space: pre-wrap; max-height: 140px; overflow-y: auto; font-size: 14px; }
+        #place-journals .jr-row { display: flex; gap: 8px; flex-wrap: wrap; }
+        #place-journals .jr-row button { flex: 1; }
+        #place-journals .danger-btn { background: #7f1d1d; border-color: #f87171; color: #fff; }
+      `;
+      root.appendChild(style);
+      box.appendChild(root);
+      state.root = root;
+
+      function clearSaveTimer() { if (state.saveTimer) { clearTimeout(state.saveTimer); state.saveTimer = null; } }
+      function draftKey(id) { return DRAFT_PREFIX + id; }
+      // Pages the server has never seen. Without this list nobody could find them again.
+      const NEW_PAGES = "journals:new";
+      function newPages() { return street.kept(NEW_PAGES) ?? []; }
+      function keepDraft(a) {
+        street.keep(draftKey(a.id), { text: a.text, mood: a.mood, basedOn: a.basedOn });
+        if (a.isNew && !newPages().includes(a.id)) street.keep(NEW_PAGES, [...newPages(), a.id]);
+      }
+      function dropDraft(id) {
+        street.keep(draftKey(id), null);
+        const left = newPages().filter((x) => x !== id);
+        street.keep(NEW_PAGES, left.length ? left : null);
+      }
+      function setStatus(msg) {
+        state.statusText = msg;
+        const el = root.querySelector("#jr-status");
+        if (el) el.textContent = msg;
+      }
+      function fmtDate(ms) {
+        return new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+      }
+      function handleCommonError(res) {
+        if (!state.alive) return true;
+        const c = res?.body?.code;
+        if (c === "NOT_LOGGED_IN" || c === "ACCOUNT_OFF") return true;
+        if (c === "FEATURE_OFF") { street.leave("closed"); return true; }
+        return false;
+      }
+
+      // ---- LIST SCREEN ----
+      function showList() {
+        clearSaveTimer();
+        state.gen++;
+        state.screen = "list";
+        state.active = null;
+        // Never put journal content in the page title or address!
+        street.title(PLACE.title);
+
+        root.replaceChildren(style);
+        const head = document.createElement("div");
+        head.className = "jr-head";
+        const sign = document.createElement("span");
+        sign.className = "jr-sign";
+        sign.textContent = "🏮 Treehouse Journal";
+        const newBtn = document.createElement("button");
+        newBtn.type = "button";
+        newBtn.className = "jr-new";
+        newBtn.textContent = "➕ New page";
+        newBtn.onclick = () => openPage({ id: street.newId(), text: "", mood: null, basedOn: null, isNew: true, cannotOpen: false });
+        head.append(sign, newBtn);
+
+        const priv = document.createElement("div");
+        priv.className = "jr-privacy";
+        priv.textContent = "Only you can open this on the site.";
+
+        const body = document.createElement("div");
+        body.className = "jr-body";
+        body.id = "jr-list-body";
+        root.append(head, priv, body);
+
+        loadList();
+      }
+
+      async function loadList() {
+        const body = root.querySelector("#jr-list-body");
+        if (!body) return;
+        body.innerHTML = "<div style='margin:auto;text-align:center;padding:20px;'>🏮 Opening your journal…</div>";
+        const myGen = state.gen;
+        try {
+          const res = await street.ask("GET", "/journals");
+          if (!state.alive || state.gen !== myGen || state.screen !== "list") return;
+          if (handleCommonError(res)) return;
+          if (!res.body?.ok) { renderListBroken(res.body?.message); return; }
+
+          const prevOpen = street.kept(LAST_OPEN_KEY);
+          const pinResetAt = res.body.pinResetAt;
+          // First time ever opening: no last time yet, so do NOT show the PIN message
+          if (prevOpen !== null && typeof pinResetAt === "number" && pinResetAt > prevOpen) {
+            state.pinNotice = "Your PIN was changed on " + fmtDate(pinResetAt) + ".";
+          } else {
+            state.pinNotice = null;
+          }
+          street.keep(LAST_OPEN_KEY, Date.now());
+
+          state.entries = res.body.entries ?? [];
+          state.hasOlder = state.entries.length >= 20;
+          renderList();
+        } catch {
+          if (!state.alive || state.gen !== myGen) return;
+          renderListBroken("No signal right now.");
+        }
+      }
+
+      function renderListBroken(msg) {
+        const body = root.querySelector("#jr-list-body");
+        if (!body) return;
+        body.innerHTML = "";
+        const txt = document.createElement("div");
+        txt.style.cssText = "margin:auto;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center;";
+        txt.textContent = "📡 " + (msg || "Couldn't load your journal.");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = "🔄 Try again";
+        b.onclick = loadList;
+        txt.appendChild(b);
+        body.appendChild(txt);
+      }
+
+      function renderList() {
+        const body = root.querySelector("#jr-list-body");
+        if (!body) return;
+        body.innerHTML = "";
+
+        if (state.pinNotice) {
+          const n = document.createElement("div");
+          n.className = "jr-notice";
+          n.textContent = "🔑 " + state.pinNotice;
+          body.appendChild(n);
+        }
+
+        const waiting = newPages().filter((id) => street.kept(draftKey(id)) && !state.entries.some((x) => x.id === id));
+        waiting.reverse().forEach((id) => {
+          const d = street.kept(draftKey(id));
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "jr-card";
+          const top = document.createElement("div");
+          top.className = "jr-card-top";
+          top.textContent = "📱 Only on this phone so far " + (d.mood || "");
+          const sn = document.createElement("div");
+          sn.className = "jr-snippet";
+          sn.textContent = (d.text || "").replace(/\s+/g, " ");
+          card.append(top, sn);
+          card.onclick = () => openPage({ id, text: d.text || "", mood: d.mood ?? null, basedOn: null, isNew: true, cannotOpen: false });
+          body.appendChild(card);
+        });
+
+        if (!state.entries.length && !waiting.length) {
+          const e = document.createElement("div");
+          e.style.cssText = "margin:auto;text-align:center;padding:24px;color:#fef08a;";
+          e.textContent = "No pages yet! Tap New page to write your first note.";
+          body.appendChild(e);
+          return;
+        }
+
+        state.entries.forEach((en) => {
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "jr-card" + (en.cannotOpen ? " stuck" : "");
+          const top = document.createElement("div");
+          top.className = "jr-card-top";
+          const dt = document.createElement("span");
+          dt.textContent = fmtDate(en.createdAt);
+          const md = document.createElement("span");
+          md.textContent = en.cannotOpen ? "🔒 Stuck page" : (en.mood || "");
+          top.append(dt, md);
+
+          const sn = document.createElement("div");
+          sn.className = "jr-snippet";
+          sn.textContent = en.cannotOpen ? "This page can't be opened right now." : (en.text || "").replace(/\s+/g, " ");
+          card.append(top, sn);
+          card.onclick = () => {
+            if (en.cannotOpen) {
+              openModal("Stuck page", "This page can't be opened right now, so we won't write over it.", "OK", null, false);
+              return;
+            }
+            openPage({ id: en.id, text: en.text || "", mood: en.mood ?? null, basedOn: en.updatedAt, isNew: false, cannotOpen: false });
+          };
+          body.appendChild(card);
+        });
+
+        if (state.hasOlder) {
+          const more = document.createElement("button");
+          more.type = "button";
+          more.textContent = "⬇️ Load older pages";
+          more.onclick = async () => {
+            const oldest = state.entries[state.entries.length - 1]?.createdAt;
+            if (!oldest) return;
+            try {
+              const res = await street.ask("GET", "/journals?before=" + encodeURIComponent(oldest));
+              if (!state.alive || handleCommonError(res)) return;
+              const older = res.body?.entries ?? [];
+              state.hasOlder = older.length >= 20;
+              const byId = new Map(state.entries.map((x) => [x.id, x]));
+              older.forEach((x) => byId.set(x.id, x));
+              state.entries = Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+              renderList();
+            } catch {}
+          };
+          body.appendChild(more);
+        }
+      }
+
+      // ---- PAGE EDITOR ----
+      function openPage(entry) {
+        clearSaveTimer();
+        state.gen++;
+        state.screen = "page";
+        state.deleting = false;
+        state.saving = false;
+        state.currentRev = 0;
+        state.savedRev = 0;
+        state.conflict = false;
+        state.waitMs = 0;
+
+        // Recover any unsaved draft on this phone
+        const savedDraft = street.kept(draftKey(entry.id));
+        const active = savedDraft
+          ? { ...entry, text: savedDraft.text, mood: savedDraft.mood, basedOn: savedDraft.basedOn ?? entry.basedOn }
+          : { ...entry };
+        state.active = active;
+        state.dirty = Boolean(savedDraft);
+
+        const onBack = async () => {
+          if (!state.alive) return;
+          state.backUsed = true;
+          while (state.saving && state.alive) await new Promise((r) => setTimeout(r, 60));
+          if (!state.alive) return;
+          if (!state.deleting && state.dirty) await saveNow();
+          if (!state.alive || state.conflict) return; // they have to pick first
+          showList();
+        };
+        if (state.swap && !state.backUsed) state.swap = false;
+        else { state.swap = false; state.backUsed = false; street.deeper(onBack); }
+        street.title(PLACE.title); // Keep page contents out of title
+
+        root.replaceChildren(style);
+        const head = document.createElement("div");
+        head.className = "jr-head";
+        const dt = document.createElement("span");
+        dt.style.fontSize = "14px";
+        dt.textContent = entry.isNew ? "New page" : "Editing page";
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.textContent = "🗑️ Delete";
+        delBtn.style.cssText = "min-height:42px;padding:6px 10px;font-size:14px;";
+        delBtn.onclick = () => {
+          openModal("Delete this page?", "It will be gone for good.", "🗑️ Delete", async () => {
+            // Stop saving FIRST and wait for any in-flight save!
+            state.deleting = true;
+            state.dirty = false;
+            clearSaveTimer();
+            while (state.saving) await new Promise((r) => setTimeout(r, 80));
+            
+            // Always ask, even for a new page: a save may have landed just before this.
+            {
+              try {
+                const res = await street.ask("DELETE", "/journals/" + encodeURIComponent(active.id));
+                if (handleCommonError(res)) return;
+                if (!res.body?.ok && res.body?.code !== "NOT_FOUND") throw new Error("NOT_DELETED");
+              } catch {
+                setStatus("Couldn't delete it yet. Try again.");
+                state.deleting = false;
+                return;
+              }
+            }
+            dropDraft(active.id);
+            street.back();
+          }, true);
+        };
+        head.append(dt, delBtn);
+
+        const moodRow = document.createElement("div");
+        moodRow.className = "jr-moods";
+        function refreshMoods() {
+          moodRow.querySelectorAll("button").forEach((b, i) => {
+            b.classList.toggle("sel", MOODS[i] === active.mood);
+          });
+        }
+        MOODS.forEach((m) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "jr-mood" + (active.mood === m ? " sel" : "");
+          b.textContent = m;
+          b.onclick = () => {
+            active.mood = active.mood === m ? null : m;
+            refreshMoods();
+            markDirty();
+          };
+          moodRow.appendChild(b);
+        });
+
+        const ta = document.createElement("textarea");
+        ta.className = "jr-editor";
+        ta.placeholder = "Write anything here… only you can open this on the site.";
+        ta.value = active.text;
+        ta.addEventListener("input", () => {
+          const arr = [...ta.value];
+          if (arr.length > MAX_CHARS) ta.value = arr.slice(0, MAX_CHARS).join("");
+          active.text = ta.value;
+          markDirty();
+          updateFooter();
+        });
+
+        const foot = document.createElement("div");
+        foot.className = "jr-foot";
+        const st = document.createElement("span");
+        st.id = "jr-status";
+        st.textContent = savedDraft ? "Recovered draft" : "Only you can open this";
+        const cnt = document.createElement("span");
+        cnt.id = "jr-count";
+        foot.append(st, cnt);
+
+        function updateFooter() {
+          const len = [...active.text].length;
+          cnt.textContent = len >= 18000 ? (MAX_CHARS - len) + " left" : "";
+        }
+        updateFooter();
+
+        root.append(head, moodRow, ta, foot);
+        if (state.dirty) { state.currentRev = 1; state.saveTimer = setTimeout(() => saveNow(), 600); }
+      }
+
+      function markDirty() {
+        const a = state.active;
+        if (!a || state.deleting) return;
+        const hasWords = a.text.trim().length > 0;
+        if (!hasWords && !a.mood) {
+          state.dirty = false;
+          dropDraft(a.id);
+          clearSaveTimer();
+          setStatus("Only you can open this");
+          return;
+        }
+        state.dirty = true;
+        state.currentRev++;
+        keepDraft(a);
+        if (!hasWords) {
+          clearSaveTimer();
+          setStatus("Add a word to save it.");
+          return;
+        }
+        setStatus("Saving soon…");
+        clearSaveTimer();
+        state.saveTimer = setTimeout(() => saveNow(), 1800);
+      }
+
+      async function saveNow() {
+        const a = state.active;
+        if (!state.alive || !a || state.deleting || state.saving || state.conflict || !state.dirty) return;
+        if (!a.text.trim()) { setStatus("Add a word to save it."); return; }
+        state.saving = true;
+        state.waitMs = 8000; // slow down when it isn't getting through
+        const revAtStart = state.currentRev;
+        setStatus("Saving…");
+        try {
+          const res = await street.ask("PUT", "/journals/" + encodeURIComponent(a.id), {
+            text: a.text,
+            mood: a.mood,
+            basedOn: a.basedOn,
+          });
+          if (!state.alive || state.deleting) return;
+          if (handleCommonError(res)) return;
+
+          if (res.body?.ok && res.body.entry) {
+            a.basedOn = res.body.entry.updatedAt;
+            a.isNew = false;
+            state.savedRev = revAtStart;
+            state.waitMs = 400;
+            const list = newPages().filter((x) => x !== a.id);
+            street.keep(NEW_PAGES, list.length ? list : null);
+            if (state.currentRev === revAtStart) {
+              state.dirty = false;
+              dropDraft(a.id);
+              setStatus("Saved ✓");
+            }
+          } else if (res.body?.code === "CHANGED_ELSEWHERE") {
+            clearSaveTimer();
+            state.saving = false;
+            state.conflict = true;
+            await showConflictModal(a);
+            return;
+          } else {
+            setStatus(res.body?.message || "Couldn't save — kept on phone.");
+          }
+        } catch {
+          if (!state.alive) return;
+          setStatus("No signal — kept on phone.");
+        } finally {
+          state.saving = false;
+          if (state.alive && state.screen === "page" && !state.conflict && !state.deleting && state.dirty && state.currentRev > state.savedRev && state.active?.text.trim()) {
+            clearSaveTimer();
+            state.saveTimer = setTimeout(() => saveNow(), state.waitMs);
+          }
+        }
+      }
+
+      async function showConflictModal(a) {
+        let remote = null;
+        try {
+          // Look right where this page is, not only at the newest 20.
+          const at = state.entries.find((x) => x.id === a.id)?.createdAt;
+          const listRes = await street.ask("GET", "/journals" + (at ? "?before=" + (at + 1) : ""));
+          if (!listRes.body?.ok) throw new Error("NO_LIST");
+          remote = (listRes.body.entries ?? []).find((x) => x.id === a.id) ?? null;
+        } catch {
+          state.conflict = false; // can't tell what happened, so don't guess. The draft stays.
+          if (state.alive) setStatus("Couldn't check the other phone — kept on this phone.");
+          return;
+        }
+        if (!state.alive) return;
+
+        const bd = document.createElement("div");
+        bd.className = "jr-modal-bd";
+        const sh = document.createElement("div");
+        sh.className = "jr-modal";
+        const t = document.createElement("div");
+        t.style.cssText = "font-size:18px;font-weight:800;color:#fef08a;";
+        t.textContent = remote ? "This page changed on another phone" : "This page was deleted on another phone";
+        sh.appendChild(t);
+
+        const mineLbl = document.createElement("div");
+        mineLbl.textContent = "Your words:";
+        const mineBox = document.createElement("div");
+        mineBox.className = "jr-diff";
+        mineBox.textContent = a.text;
+        sh.append(mineLbl, mineBox);
+
+        if (remote) {
+          const thLbl = document.createElement("div");
+          thLbl.textContent = "Other phone's words:";
+          const thBox = document.createElement("div");
+          thBox.className = "jr-diff";
+          thBox.textContent = remote.text;
+          sh.append(thLbl, thBox);
+        }
+
+        const row = document.createElement("div");
+        row.className = "jr-row";
+        const keepNew = document.createElement("button");
+        keepNew.type = "button";
+        keepNew.textContent = remote ? "Keep both" : "Keep as new page";
+        keepNew.style.cssText = "background:#facc15;color:#090d1a;font-weight:800;";
+        keepNew.onclick = async () => {
+          bd.remove();
+          dropDraft(a.id);
+          a.id = street.newId();
+          a.basedOn = null;
+          a.isNew = true;
+          state.conflict = false;
+          state.dirty = true;
+          state.currentRev++;
+          keepDraft(a);
+          await saveNow();
+        };
+        row.appendChild(keepNew);
+
+        if (remote) {
+          const useOther = document.createElement("button");
+          useOther.type = "button";
+          useOther.textContent = "Use other phone's";
+          useOther.onclick = () => {
+            bd.remove();
+            dropDraft(a.id);
+            state.conflict = false;
+            state.dirty = false;
+            state.swap = true; // same screen, so not another step deeper
+            openPage({ id: remote.id, text: remote.text, mood: remote.mood ?? null, basedOn: remote.updatedAt, isNew: false, cannotOpen: false });
+          };
+          row.appendChild(useOther);
+        } else {
+          const drop = document.createElement("button");
+          drop.type = "button";
+          drop.className = "danger-btn";
+          drop.textContent = "Let it go";
+          drop.onclick = () => {
+            bd.remove(); dropDraft(a.id); state.conflict = false; state.dirty = false;
+            if (state.backUsed) showList(); else street.back();
+          };
+          row.appendChild(drop);
+        }
+
+        sh.appendChild(row);
+        bd.appendChild(sh);
+        root.appendChild(bd);
+      }
+
+      function openModal(title, desc, yesLabel, onYes, isDanger) {
+        const bd = document.createElement("div");
+        bd.className = "jr-modal-bd";
+        bd.onclick = (e) => { if (e.target === bd) bd.remove(); };
+        const sh = document.createElement("div");
+        sh.className = "jr-modal";
+        const t = document.createElement("div");
+        t.style.cssText = "font-size:18px;font-weight:800;color:#fef08a;";
+        t.textContent = title;
+        const p = document.createElement("div");
+        p.textContent = desc;
+        const row = document.createElement("div");
+        row.className = "jr-row";
+        const y = document.createElement("button");
+        y.type = "button";
+        if (isDanger) y.className = "danger-btn";
+        y.textContent = yesLabel;
+        y.onclick = () => { bd.remove(); if (onYes) onYes(); };
+        row.appendChild(y);
+        if (onYes) {
+          const c = document.createElement("button");
+          c.type = "button";
+          c.textContent = "Cancel";
+          c.onclick = () => bd.remove();
+          row.appendChild(c);
+        }
+        sh.append(t, p, row);
+        bd.appendChild(sh);
+        root.appendChild(bd);
+      }
+
+      showList();
+    },
+
+    close() {
+      if (!this._state) return;
+      this._state.alive = false;
+      this._state.gen++;
+      clearTimeout(this._state.saveTimer);
+      // Clear everything off the screen so the next person cannot see it
+      if (this._state.box) this._state.box.innerHTML = "";
+      this._state = null;
+    },
+  };
+</script>
+</body>
+</html>

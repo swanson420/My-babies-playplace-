@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arcade</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; padding-bottom:env(safe-area-inset-bottom); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; padding-top:max(10px, env(safe-area-inset-top)); border-bottom:1px solid var(--line); }
+  #place { max-width:560px; margin:0 auto; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back">⬅️ Back</button><b id="title"></b></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    empty: false,
+    forceConflict: false,
+    games: [
+      { id: "g1", title: "Super Counting Adventure Deluxe Turbo Edition", console: "snes", hasCover: false, isFavorite: true, lastPlayedAt: new Date(Date.now() - 1800e3).toISOString(), isHidden: false },
+      { id: "g2", title: "Rocket Counter GBA", console: "gba", hasCover: false, isFavorite: true, lastPlayedAt: null, isHidden: false },
+      { id: "g3", title: "Neon Maze", console: "snes", hasCover: false, isFavorite: false, lastPlayedAt: null, isHidden: false },
+      { id: "g4", title: "Parent Test Hidden ROM", console: "gba", hasCover: false, isFavorite: false, lastPlayedAt: null, isHidden: true },
+    ],
+    saves: {}, // gameId -> [{ id, kind, number, core, createdAt, data }]
+    answers: {},
+  };
+
+  function qp(path, key) { return new URL(path, "https://example.invalid").searchParams.get(key); }
+
+  pretend.answers["GET /arcade/games"] = () => {
+    if (pretend.empty) return { status: 200, body: { ok: true, games: [] } };
+    const list = street.me.role === "admin" ? pretend.games : pretend.games.filter((g) => !g.isHidden);
+    return { status: 200, body: { ok: true, games: list } };
+  };
+  pretend.answers["PUT /arcade/games/:id/favorite"] = (body, path) => {
+    const id = path.split("/")[3];
+    const g = pretend.games.find((x) => x.id === id);
+    if (g) g.isFavorite = Boolean(body?.isFavorite);
+    return { status: 200, body: { ok: true, game: g } };
+  };
+  pretend.answers["POST /arcade/games/:id/played"] = (_b, path) => {
+    const id = path.split("/")[3];
+    const g = pretend.games.find((x) => x.id === id);
+    if (g) g.lastPlayedAt = new Date().toISOString();
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["GET /saves/:gameId"] = (_b, path) => {
+    const gid = path.split("/")[2];
+    const list = (pretend.saves[gid] || []).slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map(({ data, ...rest }) => rest);
+    return { status: 200, body: { ok: true, saves: list } };
+  };
+  pretend.answers["POST /saves/:gameId/:kind"] = async (blob, path) => {
+    const clean = path.split("?")[0].split("/");
+    const gid = clean[2], kind = clean[3];
+    const basedOn = Number(qp(path, "basedOn") || 0);
+    const core = qp(path, "core") || "fake-1.0";
+    const id = qp(path, "id") || street.newId();
+    if (!pretend.saves[gid]) pretend.saves[gid] = [];
+    const existing = pretend.saves[gid].filter((x) => x.kind === kind).sort((a, b) => b.number - a.number);
+    const newest = existing[0];
+    if (pretend.forceConflict) {
+      pretend.forceConflict = false;
+      const other = { id: "other-" + Date.now(), kind, number: (newest ? newest.number : basedOn) + 1, core, createdAt: new Date().toISOString(), data: JSON.stringify({ count: 999, from: "other-phone" }) };
+      pretend.saves[gid].push(other);
+      const { data, ...meta } = other;
+      return { status: 409, body: { ok: false, code: "SAVE_CONFLICT", newest: meta } };
+    }
+    if (newest && newest.number > basedOn) {
+      const { data, ...meta } = newest;
+      return { status: 409, body: { ok: false, code: "SAVE_CONFLICT", newest: meta } };
+    }
+    const text = blob instanceof Blob ? await blob.text() : JSON.stringify(blob || {});
+    const save = { id, kind, number: (newest ? newest.number : 0) + 1, core, createdAt: new Date().toISOString(), data: text };
+    pretend.saves[gid].push(save);
+    const { data, ...meta } = save;
+    return { status: 200, body: { ok: true, save: meta } };
+  };
+
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async (url, opts) => {
+    if (typeof url === "string" && url.startsWith("pretend-save://")) {
+      const parts = url.replace("pretend-save://", "").split("/");
+      const gid = parts[0], sid = parts[1];
+      const hit = (pretend.saves[gid] || []).find((x) => x.id === sid);
+      if (!hit) return new Response("not found", { status: 404 });
+      return new Response(new Blob([hit.data], { type: "application/octet-stream" }), { status: 200 });
+    }
+    return origFetch(url, opts);
+  };
+
+  const street = {
+    me: { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" },
+    people: [
+      { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue", isActive: true },
+      { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green", isActive: true },
+    ],
+    features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    start: null,
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 800 : 120));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND" } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) {
+      const m = path.match(/^\/saves\/([^/]+)\/([^/]+)\/file$/);
+      if (m) return "pretend-save://" + decodeURIComponent(m[1]) + "/" + decodeURIComponent(m[2]);
+      return "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><rect width='120' height='120' fill='%231e1b4b'/></svg>";
+    },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2) + Date.now(); },
+    face(name) { return { fox:"🦊", rocket:"🚀" }[name] ?? "🏠"; },
+    keep(name, value) {
+      const key = (this.me?.id ?? "nobody") + ":" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem((this.me?.id ?? "nobody") + ":" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave() { backs.length = 0; PLACE.close(); document.getElementById("place").textContent = "(back on the street)"; },
+    meChanged() {},
+  };
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+const PLACE = (() => {
+  const CSS = `
+    #place-arcade { --neon:#c084fc; --pink:#f472b6; --wall:#1e1b4b; --card:#121033; --line:rgba(255,255,255,.16); --soft:#cbd5e1; --ok:#4ade80; --bad:#f87171; color:#f8fafc; font:16px system-ui,sans-serif; padding:12px 12px calc(28px + env(safe-area-inset-bottom)); max-width:560px; margin:0 auto; overflow-x:hidden; }
+    #place-arcade * { box-sizing:border-box; }
+    #place-arcade .hero { background:linear-gradient(135deg, var(--wall), #311155); border:2px solid var(--neon); border-radius:18px; padding:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; box-shadow:0 0 18px rgba(192,132,252,.28); margin-bottom:12px; }
+    #place-arcade .hero h1 { margin:0; font-size:20px; }
+    #place-arcade .hero p { margin:2px 0 0; font-size:14px; color:#e9d5ff; }
+    #place-arcade .sec-title { margin:14px 0 8px; font-size:16px; color:#f5d0fe; }
+    #place-arcade .grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
+    #place-arcade .cab { background:linear-gradient(180deg, #271b59, #0f0d26); border:2px solid var(--neon); border-radius:16px; padding:8px; display:flex; flex-direction:column; gap:6px; min-width:0; }
+    #place-arcade .cab.hidden { border-style:dashed; border-color:#facc15; }
+    #place-arcade .cover { width:100%; aspect-ratio:4/3; border-radius:10px; background:linear-gradient(135deg, #4c1d95, #be185d); display:flex; align-items:center; justify-content:center; text-align:center; padding:8px; font-weight:800; font-size:14px; line-height:1.2; overflow:hidden; color:#fff; border:0; }
+    #place-arcade .cab-title { font-weight:700; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #place-arcade .cab-foot { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+    #place-arcade .tag { font-size:12px; background:rgba(244,114,182,.2); border:1px solid var(--pink); border-radius:999px; padding:2px 7px; color:#fce7f3; }
+    #place-arcade .btn { min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:#f8fafc; font:600 15px system-ui,sans-serif; padding:8px 12px; }
+    #place-arcade .btn.neon { background:var(--neon); color:#1e1b4b; border-color:var(--neon); font-weight:700; }
+    #place-arcade .btn.pink { background:var(--pink); color:#3b0764; border-color:var(--pink); font-weight:700; }
+    #place-arcade .btn.bad { border-color:var(--bad); color:#fecaca; }
+    #place-arcade .notice { background:#1e1b4b; border:1px solid var(--pink); color:#fce7f3; border-radius:14px; padding:10px 12px; margin-bottom:10px; font-size:15px; }
+    #place-arcade .notice.ok { border-color:var(--ok); color:#dcfce7; background:#052e16; }
+    #place-arcade .notice.bad { border-color:var(--bad); color:#fee2e2; background:#450a0a; }
+    #place-arcade .screen { background:#020617; border:2px solid var(--neon); border-radius:16px; padding:12px; text-align:center; margin-bottom:10px; }
+    #place-arcade .canvas { width:100%; max-width:340px; height:180px; border-radius:10px; background:#09061a; border:1px solid rgba(192,132,252,.4); display:block; margin:0 auto; }
+    #place-arcade .controls { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:8px; touch-action:none; user-select:none; }
+    #place-arcade .dpad { display:grid; grid-template-columns:repeat(3, 48px); grid-template-rows:repeat(3, 48px); gap:4px; }
+    #place-arcade .abxy { display:grid; grid-template-columns:repeat(2, 54px); gap:8px; }
+    #place-arcade .pad-btn { min-height:48px; min-width:48px; border-radius:14px; border:2px solid var(--neon); background:#1e1b4b; color:#fff; font:700 15px system-ui,sans-serif; display:flex; align-items:center; justify-content:center; touch-action:none; user-select:none; }
+    #place-arcade .pad-btn.down { background:var(--pink); color:#1e1b4b; border-color:#fff; }
+    #place-arcade .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+    #place-arcade .empty { text-align:center; padding:26px 14px; background:var(--card); border:1px dashed var(--line); border-radius:16px; color:var(--soft); }
+    #place-arcade .test-panel { background:#020617; border:1px dashed var(--line); border-radius:14px; padding:10px; margin-bottom:12px; }
+    #place-arcade .test-panel label { display:inline-flex; align-items:center; gap:6px; margin-right:10px; font-size:14px; color:var(--soft); }
+  `;
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  // Emulator adapter interface — fake counting game for standalone testing.
+  // Claude replaces this factory with EmulatorJS 4.2.3 (snes9x / mgba inside an <iframe> at /emulator/).
+  function createFakeEmulator(canvas, game, onBatteryChange) {
+    let running = false;
+    let muted = false;
+    let count = 0;
+    let x = 160, y = 90;
+    let pressed = new Set();
+    let timer = null;
+    const ctx = canvas.getContext("2d");
+
+    function draw() {
+      ctx.fillStyle = "#09061a";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "rgba(192,132,252,.25)";
+      ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+      ctx.fillStyle = "#f472b6";
+      ctx.beginPath();
+      ctx.arc(x, y, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 16px system-ui";
+      ctx.fillText(game.title.slice(0, 22), 14, 24);
+      ctx.fillStyle = "#4ade80";
+      ctx.font = "bold 20px ui-monospace, monospace";
+      ctx.fillText("COUNT: " + count + (muted ? " (MUTED)" : ""), 14, 164);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "12px ui-monospace, monospace";
+      ctx.fillText("KEYS: " + (Array.from(pressed).join("+") || "-"), 14, 44);
+    }
+
+    function tick() {
+      if (!running) return;
+      if (pressed.has("LEFT")) x = Math.max(20, x - 4);
+      if (pressed.has("RIGHT")) x = Math.min(canvas.width - 20, x + 4);
+      if (pressed.has("UP")) y = Math.max(20, y - 4);
+      if (pressed.has("DOWN")) y = Math.min(canvas.height - 20, y + 4);
+      if (pressed.has("A") || pressed.has("START")) {
+        count += 1;
+        if (count % 10 === 0 && onBatteryChange) onBatteryChange();
+      }
+      if (pressed.has("B")) count = Math.max(0, count - 1);
+      draw();
+    }
+
+    return {
+      core: game.console === "gba" ? "mgba-4.2.3" : "snes9x-4.2.3",
+      start() {
+        running = true;
+        draw();
+        if (!timer) timer = setInterval(tick, 120);
+      },
+      pause() { running = false; },
+      setButton(btn, isDown) { if (isDown) pressed.add(btn); else pressed.delete(btn); },
+      releaseAll() { pressed.clear(); },
+      mute(m) { muted = Boolean(m); draw(); },
+      isMuted() { return muted; },
+      async getSave(kind) {
+        return new Blob([JSON.stringify({ kind, count, x, y, at: Date.now() })], { type: "application/octet-stream" });
+      },
+      async loadSave(blob) {
+        const obj = JSON.parse(await blob.text());
+        if (typeof obj.count === "number") count = obj.count;
+        if (typeof obj.x === "number") x = obj.x;
+        if (typeof obj.y === "number") y = obj.y;
+        draw();
+      },
+      stop() {
+        running = false;
+        pressed.clear();
+        if (timer) { clearInterval(timer); timer = null; }
+      },
+    };
+  }
+
+  let root = null;
+  let s = null;
+  let emu = null;
+  let playCanvas = null;
+  let playShell = null;
+  let playBanner = null;
+  let playMenuBox = null;
+  let playOfferBox = null;
+  let playConflictBox = null;
+  let activePointers = new Map(); // pointerId -> { btn, code }
+  let padButtonsByCode = new Map(); // code -> [btn, ...]
+  let autoSaveTimer = null;
+  let gamepadTimer = null;
+  let visHandler = null;
+  let hideHandler = null;
+  let inFlight = new Set(); // one save at a time per kind
+  let saveAgain = new Set(); // changed again while its save was going
+  let basedOn = {};         // kind -> newest known number
+
+  let ui = {
+    games: [],
+    playing: null,
+    saves: [],
+    menuOpen: false,
+    conflict: null, // { kind, localBlob, newest }
+    offerAuto: null,
+    msg: "",
+    msgKind: "",
+    showTest: false,
+  };
+
+  function updateBanner() {
+    if (!playBanner) return;
+    if (!ui.msg) { playBanner.style.display = "none"; playBanner.textContent = ""; return; }
+    playBanner.style.display = "block";
+    playBanner.className = "notice " + (ui.msgKind || "");
+    playBanner.textContent = ui.msg;
+  }
+  function setMsg(m, k) {
+    ui.msg = m;
+    ui.msgKind = k || "";
+    if (ui.playing && playShell) { updateBanner(); return; }
+    render();
+  }
+
+  async function loadShelf() {
+    try {
+      const r = await s.ask("GET", "/arcade/games");
+      if (r.body?.code === "FEATURE_OFF") { s.leave("closed"); return; }
+      if (r.status >= 400) throw new Error("Couldn't load shelf.");
+      ui.games = Array.isArray(r.body?.games) ? r.body.games : [];
+      ui.msg = "";
+    } catch {
+      ui.shelfFailed = true;
+      setMsg("Couldn't load the games right now.", "bad");
+      return;
+    }
+    ui.shelfFailed = false;
+    render();
+  }
+
+  async function refreshSaves(gameId) {
+    try {
+      const r = await s.ask("GET", "/saves/" + encodeURIComponent(gameId));
+      if (r.status < 400 && Array.isArray(r.body?.saves)) {
+        ui.saves = r.body.saves;
+        basedOn = {};
+        for (const sv of ui.saves) {
+          if (!basedOn[sv.kind] || sv.number > basedOn[sv.kind]) basedOn[sv.kind] = sv.number;
+        }
+      }
+    } catch {}
+  }
+
+  // Saves that couldn't be sent wait on this phone, the newest one of each kind.
+  const KINDS = ["battery", "auto", "slot1", "slot2", "slot3"];
+  const waitKey = (gameId, kind) => "arcade:save:" + gameId + ":" + kind;
+  async function keepOnPhone(gameId, kind, save) {
+    const bytes = new Uint8Array(await save.blob.arrayBuffer());
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return s.keep(waitKey(gameId, kind), { id: save.id, basedOn: save.basedOn, core: save.core, data: btoa(text) });
+  }
+  function waitingSave(gameId, kind) {
+    const k = s.kept(waitKey(gameId, kind));
+    if (!k?.data) return null;
+    const blob = new Blob([Uint8Array.from(atob(k.data), (c) => c.charCodeAt(0))], { type: "application/octet-stream" });
+    return { id: k.id, basedOn: k.basedOn, core: k.core, blob };
+  }
+
+  // Gives back "saved", "conflict" or "kept"
+  async function performSave(kind, given) {
+    const game = ui.playing, machine = emu;
+    if (!game || !machine) return;
+    if (ui.conflict && !given) return; // they have to pick first
+    if (inFlight.has(kind)) { saveAgain.add(kind); return; }
+    inFlight.add(kind);
+    const here = () => ui.playing === game && emu === machine;
+    let save = given;
+    try {
+      if (!save) save = { id: s.newId(), basedOn: basedOn[kind] || 0, core: machine.core, blob: await machine.getSave(kind) };
+      const path = "/saves/" + encodeURIComponent(game.id) + "/" + encodeURIComponent(kind)
+        + "?id=" + encodeURIComponent(save.id)
+        + "&basedOn=" + encodeURIComponent(String(save.basedOn))
+        + "&core=" + encodeURIComponent(save.core);
+      const r = await s.send("POST", path, save.blob);
+      if (r.status === 409 && r.body?.code === "SAVE_CONFLICT") {
+        await keepOnPhone(game.id, kind, save); // until they pick, even if they leave now
+        if (here() && !ui.conflict) {
+          ui.conflict = { kind, save, newest: r.body.newest };
+          releaseAllPointers();
+          machine.pause();
+          setMsg("Played on another phone! Pick which save to keep.", "bad");
+        }
+        return "conflict";
+      }
+      if (r.status >= 400) throw new Error("Save failed");
+      s.keep(waitKey(game.id, kind), null);
+      if (here() && r.body?.save) {
+        basedOn[kind] = r.body.save.number;
+        ui.saves = [r.body.save, ...ui.saves.filter((x) => x.id !== r.body.save.id)];
+      }
+      if (here() && kind.startsWith("slot")) setMsg("Saved " + kind.slice(-1) + "!", "ok");
+      else if (here() && ui.saveTrouble) setMsg("");
+      ui.saveTrouble = false;
+      updatePlayerOverlays();
+      return "saved";
+    } catch {
+      const ok = save ? await keepOnPhone(game.id, kind, save).catch(() => false) : false;
+      ui.saveTrouble = true;
+      if (here()) setMsg(ok ? "No signal. Your save is on this phone and gets sent later." : "Couldn't save right now. Stay in the game until there's signal.", "bad");
+      return "kept";
+    } finally {
+      inFlight.delete(kind);
+      if (saveAgain.delete(kind) && here()) performSave(kind);
+    }
+  }
+
+  async function loadSaveRecord(rec, quiet) {
+    if (!rec || !emu || !ui.playing) return;
+    if (rec.kind !== "battery" && rec.core !== emu.core) {
+      setMsg("That snapshot is from a different emulator (" + rec.core + "). Battery saves still work.", "bad");
+      return;
+    }
+    try {
+      const resp = await fetch(s.link("/saves/" + encodeURIComponent(ui.playing.id) + "/" + encodeURIComponent(rec.id) + "/file"));
+      if (!resp.ok) throw new Error("Fetch failed");
+      await emu.loadSave(await resp.blob());
+      if (quiet) return;
+      ui.offerAuto = null;
+      setMsg(rec.kind.startsWith("slot") ? "Loaded " + rec.kind.slice(-1) + "!" : "Here you go!", "ok");
+      updatePlayerOverlays();
+    } catch {
+      setMsg("Couldn't load save.", "bad");
+    }
+  }
+
+  function stopTimersAndHooks() {
+    if (autoSaveTimer) { clearInterval(autoSaveTimer); autoSaveTimer = null; }
+    if (gamepadTimer) { clearInterval(gamepadTimer); gamepadTimer = null; }
+    if (visHandler) { document.removeEventListener("visibilitychange", visHandler); visHandler = null; }
+    if (hideHandler) { window.removeEventListener("pagehide", hideHandler); hideHandler = null; }
+  }
+
+  function releaseAllPointers() {
+    for (const entry of activePointers.values()) {
+      entry.btn.classList.remove("down");
+    }
+    activePointers.clear();
+    if (emu) emu.releaseAll();
+  }
+
+  function exitGame() {
+    releaseAllPointers();
+    if (emu) {
+      emu.pause();
+      performSave("auto"); // finishes by itself, no need to wait for the signal
+      emu.stop();
+      emu = null;
+    }
+    stopTimersAndHooks();
+    playCanvas = null;
+    playShell = null;
+    playBanner = null;
+    playMenuBox = null;
+    playOfferBox = null;
+    playConflictBox = null;
+    padButtonsByCode.clear();
+    ui.playing = null;
+    ui.menuOpen = false;
+    ui.offerAuto = null;
+    ui.conflict = null;
+    render();
+  }
+
+  async function startGame(game) {
+    // Hook for stopping Music when an arcade game starts (wired by street)
+    if (typeof s.stopMusic === "function") s.stopMusic();
+    ui.playing = game;
+    ui.menuOpen = false;
+    ui.msg = "";
+    ui.conflict = null;
+    playShell = null;
+    playCanvas = null;
+    ui.saves = [];
+    basedOn = {};
+    s.deeper(exitGame);
+    s.ask("POST", "/arcade/games/" + encodeURIComponent(game.id) + "/played", {}).catch(() => {});
+    await refreshSaves(game.id);
+    if (ui.playing !== game) return; // they already went back
+    render();
+    if (!playCanvas) return;
+    const machine = emu = createFakeEmulator(playCanvas, game, () => performSave("battery"));
+    // First send what's been waiting on this phone
+    let mine = null;
+    for (const kind of KINDS) {
+      const waiting = waitingSave(game.id, kind);
+      if (!waiting) continue;
+      const how = await performSave(kind, waiting);
+      if (emu !== machine) return;
+      if (kind === "battery" && how !== "saved") mine = waiting;
+      if (how === "conflict") break;
+    }
+    const newestBat = ui.saves.find((x) => x.kind === "battery");
+    if (mine) await emu.loadSave(mine.blob);
+    else if (newestBat) await loadSaveRecord(newestBat, true);
+    if (emu !== machine) return;
+    ui.offerAuto = ui.saves.find((x) => x.kind === "auto" && x.core === machine.core) || null;
+    if (!ui.conflict) emu.start();
+    updatePlayerOverlays();
+    stopTimersAndHooks();
+    autoSaveTimer = setInterval(() => performSave("auto"), 60000);
+    visHandler = () => {
+      if (document.hidden && emu) { releaseAllPointers(); performSave("auto"); }
+    };
+    hideHandler = () => { if (emu) { releaseAllPointers(); performSave("auto"); } };
+    document.addEventListener("visibilitychange", visHandler);
+    window.addEventListener("pagehide", hideHandler);
+    gamepadTimer = setInterval(() => {
+      if (!emu || !navigator.getGamepads) return;
+      const gp = navigator.getGamepads()[0];
+      if (!gp) return;
+      emu.setButton("A", Boolean(gp.buttons[0]?.pressed));
+      emu.setButton("B", Boolean(gp.buttons[1]?.pressed));
+      emu.setButton("UP", Boolean(gp.axes[1] < -0.5 || gp.buttons[12]?.pressed));
+      emu.setButton("DOWN", Boolean(gp.axes[1] > 0.5 || gp.buttons[13]?.pressed));
+      emu.setButton("LEFT", Boolean(gp.axes[0] < -0.5 || gp.buttons[14]?.pressed));
+      emu.setButton("RIGHT", Boolean(gp.axes[0] > 0.5 || gp.buttons[15]?.pressed));
+    }, 100);
+  }
+
+  function syncCodeState(code) {
+    let held = false;
+    for (const entry of activePointers.values()) {
+      if (entry.code === code) { held = true; break; }
+    }
+    const btns = padButtonsByCode.get(code) || [];
+    for (const b of btns) b.classList.toggle("down", held);
+    if (emu) emu.setButton(code, held);
+  }
+
+  function hitPadBtn(clientX, clientY) {
+    const hit = document.elementFromPoint(clientX, clientY);
+    return hit && hit.closest ? hit.closest(".pad-btn[data-code]") : null;
+  }
+
+  function bindMultiTouchZone(zone) {
+    const setPointerTarget = (pointerId, targetBtn) => {
+      const prev = activePointers.get(pointerId);
+      const nextCode = targetBtn ? targetBtn.dataset.code : null;
+      if (prev && prev.code === nextCode) return;
+      if (prev) {
+        activePointers.delete(pointerId);
+        syncCodeState(prev.code);
+      }
+      if (targetBtn && nextCode) {
+        activePointers.set(pointerId, { btn: targetBtn, code: nextCode });
+        syncCodeState(nextCode);
+      }
+    };
+    const clearPointer = (ev) => {
+      const prev = activePointers.get(ev.pointerId);
+      if (prev) {
+        activePointers.delete(ev.pointerId);
+        syncCodeState(prev.code);
+      }
+    };
+    zone.addEventListener("pointerdown", (ev) => {
+      const btn = hitPadBtn(ev.clientX, ev.clientY);
+      if (!btn) return;
+      ev.preventDefault();
+      try { zone.setPointerCapture(ev.pointerId); } catch {}
+      setPointerTarget(ev.pointerId, btn);
+    });
+    zone.addEventListener("pointermove", (ev) => {
+      if (!activePointers.has(ev.pointerId)) return;
+      ev.preventDefault();
+      setPointerTarget(ev.pointerId, hitPadBtn(ev.clientX, ev.clientY));
+    });
+    zone.addEventListener("pointerup", clearPointer);
+    zone.addEventListener("pointercancel", clearPointer);
+    zone.addEventListener("lostpointercapture", clearPointer);
+  }
+
+  function makeTouchBtn(label, code) {
+    const b = el("button", "pad-btn", label);
+    b.type = "button";
+    b.dataset.code = code;
+    if (!padButtonsByCode.has(code)) padButtonsByCode.set(code, []);
+    padButtonsByCode.get(code).push(b);
+    return b;
+  }
+
+  function renderTestPanel() {
+    const box = el("div", "test-panel");
+    const addChk = (label, checked, onChange) => {
+      const l = el("label");
+      const c = document.createElement("input");
+      c.type = "checkbox"; c.checked = checked;
+      c.onchange = () => { onChange(c.checked); loadShelf(); };
+      l.append(c, document.createTextNode(" " + label));
+      box.appendChild(l);
+    };
+    if (typeof pretend !== "undefined") {
+      addChk("No internet", pretend.offline, (v) => { pretend.offline = v; });
+      addChk("Empty shelf", pretend.empty, (v) => { pretend.empty = v; });
+      addChk("Conflict next save", pretend.forceConflict, (v) => { pretend.forceConflict = v; });
+    }
+    return box;
+  }
+
+  function renderCab(g) {
+    const cab = el("div", "cab" + (g.isHidden ? " hidden" : ""));
+    const cov = el("button", "cover", g.isHidden ? "[HIDDEN]\n" + g.title : g.title);
+    if (g.hasCover) {
+      const pic = document.createElement("img");
+      pic.src = s.link("/arcade/games/" + encodeURIComponent(g.id) + "/cover");
+      pic.alt = g.title;
+      pic.style.cssText = "width:100%;height:100%;object-fit:cover;border-radius:8px;";
+      pic.onerror = () => { cov.textContent = g.title; };
+      cov.replaceChildren(pic);
+    }
+    cov.onclick = () => startGame(g);
+    cab.appendChild(cov);
+    cab.appendChild(el("div", "cab-title", g.title));
+    const foot = el("div", "cab-foot");
+    foot.appendChild(el("span", "tag", g.console.toUpperCase()));
+    const fav = el("button", "btn", g.isFavorite ? "❤️" : "🤍");
+    fav.onclick = async () => {
+      g.isFavorite = !g.isFavorite;
+      render();
+      try {
+        const r = await s.ask("PUT", "/arcade/games/" + encodeURIComponent(g.id) + "/favorite", { isFavorite: g.isFavorite });
+        if (r.status >= 400) throw new Error("NOT_SAVED");
+      }
+      catch { g.isFavorite = !g.isFavorite; render(); }
+    };
+    foot.appendChild(fav);
+    cab.appendChild(foot);
+    return cab;
+  }
+
+  function renderShelf() {
+    const wrap = el("div");
+    if (ui.shelfFailed && !ui.games.length) {
+      const again = el("button", "btn neon", "🔄 Try again");
+      again.onclick = loadShelf;
+      wrap.appendChild(again);
+      return wrap;
+    }
+    if (!ui.games.length) {
+      wrap.appendChild(el("div", "empty", "Ask your grown-up to add some games."));
+      return wrap;
+    }
+    // Each game appears in ONLY ONE group
+    const seen = new Set();
+    const recent = ui.games.filter((g) => g.lastPlayedAt).sort((a, b) => new Date(b.lastPlayedAt) - new Date(a.lastPlayedAt));
+    recent.forEach((g) => seen.add(g.id));
+    const favs = ui.games.filter((g) => !seen.has(g.id) && g.isFavorite);
+    favs.forEach((g) => seen.add(g.id));
+    const rest = ui.games.filter((g) => !seen.has(g.id));
+
+    const addGroup = (title, items) => {
+      if (!items.length) return;
+      wrap.appendChild(el("h2", "sec-title", title));
+      const grid = el("div", "grid");
+      items.forEach((g) => grid.appendChild(renderCab(g)));
+      wrap.appendChild(grid);
+    };
+    addGroup("Recently Played", recent);
+    addGroup("Favorites", favs);
+    addGroup("All Games", rest);
+    return wrap;
+  }
+
+  function updatePlayerOverlays() {
+    if (!playShell) return;
+    updateBanner();
+    if (playOfferBox) {
+      playOfferBox.textContent = "";
+      if (ui.offerAuto && !ui.conflict) {
+        const ob = el("div", "notice");
+        ob.appendChild(el("span", "", "Keep going from " + new Date(ui.offerAuto.createdAt).toLocaleTimeString() + "? "));
+        const go = el("button", "btn neon", "Keep going");
+        go.onclick = () => loadSaveRecord(ui.offerAuto);
+        const skip = el("button", "btn", "No");
+        skip.onclick = () => { ui.offerAuto = null; updatePlayerOverlays(); };
+        ob.append(go, skip);
+        playOfferBox.appendChild(ob);
+      }
+    }
+    if (playConflictBox) {
+      playConflictBox.textContent = "";
+      if (ui.conflict) {
+        const cb = el("div", "notice bad");
+        cb.appendChild(el("div", "", "Use this phone's save or the other one's (" + new Date(ui.conflict.newest.createdAt).toLocaleTimeString() + ")?"));
+        const r = el("div", "row");
+        const mine = el("button", "btn pink", "Use this phone's");
+        mine.onclick = async () => {
+          ui.offerAuto = null;
+          const cf = ui.conflict; ui.conflict = null;
+          setMsg("");
+          if (cf.kind === "battery" || cf.kind === "auto") await emu?.loadSave(cf.save.blob);
+          await performSave(cf.kind, { ...cf.save, id: s.newId(), basedOn: cf.newest.number });
+          if (emu && !ui.conflict) emu.start();
+          updatePlayerOverlays();
+        };
+        const theirs = el("button", "btn neon", "Use other phone's");
+        theirs.onclick = async () => {
+          const cf = ui.conflict; ui.conflict = null;
+          setMsg("");
+          basedOn[cf.kind] = cf.newest.number;
+          s.keep(waitKey(ui.playing.id, cf.kind), null);
+          ui.saves = [cf.newest, ...ui.saves.filter((x) => x.id !== cf.newest.id)];
+          await loadSaveRecord(cf.newest);
+          if (emu) emu.start();
+          updatePlayerOverlays();
+        };
+        r.append(mine, theirs);
+        cb.appendChild(r);
+        playConflictBox.appendChild(cb);
+      }
+    }
+    if (playMenuBox) {
+      playMenuBox.textContent = "";
+      if (ui.menuOpen) {
+        const m = el("div", "notice");
+        const mRow = el("div", "row");
+        ["slot1", "slot2", "slot3"].forEach((slot) => {
+          const sv = el("button", "btn neon", "Save " + slot.slice(-1));
+          sv.onclick = () => performSave(slot);
+          const rec = ui.saves.find((x) => x.kind === slot);
+          const ld = el("button", "btn", "Load " + slot.slice(-1));
+          ld.disabled = !rec;
+          ld.onclick = () => { if (confirm("Load " + slot + "? This goes back in time.")) loadSaveRecord(rec); };
+          mRow.append(sv, ld);
+        });
+        const muteB = el("button", "btn", emu && emu.isMuted() ? "Unmute" : "Mute");
+        muteB.onclick = () => { if (emu) { emu.mute(!emu.isMuted()); updatePlayerOverlays(); } };
+        mRow.appendChild(muteB);
+        m.appendChild(mRow);
+        playMenuBox.appendChild(m);
+      }
+    }
+  }
+
+  function buildPlayerShell() {
+    padButtonsByCode.clear();
+    const wrap = el("div");
+    playBanner = el("div", "notice");
+    playBanner.style.display = "none";
+    wrap.appendChild(playBanner);
+
+    const scr = el("div", "screen");
+    playCanvas = document.createElement("canvas");
+    playCanvas.className = "canvas";
+    playCanvas.width = 320;
+    playCanvas.height = 180;
+    scr.appendChild(playCanvas);
+    wrap.appendChild(scr);
+
+    playOfferBox = el("div");
+    wrap.appendChild(playOfferBox);
+    playConflictBox = el("div");
+    wrap.appendChild(playConflictBox);
+
+    const touchZone = el("div");
+    touchZone.style.touchAction = "none";
+    const ctrl = el("div", "controls");
+    const dpad = el("div", "dpad");
+    dpad.append(el("div"), makeTouchBtn("▲", "UP"), el("div"),
+      makeTouchBtn("◀", "LEFT"), el("div"), makeTouchBtn("▶", "RIGHT"),
+      el("div"), makeTouchBtn("▼", "DOWN"), el("div"));
+    const abxy = el("div", "abxy");
+    abxy.appendChild(makeTouchBtn("A", "A"));
+    abxy.appendChild(makeTouchBtn("B", "B"));
+    if (ui.playing.console === "snes") {
+      abxy.appendChild(makeTouchBtn("X", "X"));
+      abxy.appendChild(makeTouchBtn("Y", "Y"));
+    }
+    ctrl.append(dpad, abxy);
+    touchZone.appendChild(ctrl);
+
+    const shoulders = el("div", "row");
+    shoulders.style.touchAction = "none";
+    shoulders.append(makeTouchBtn("L", "L"), makeTouchBtn("R", "R"), makeTouchBtn("Select", "SELECT"), makeTouchBtn("Start", "START"));
+    touchZone.appendChild(shoulders);
+    bindMultiTouchZone(touchZone);
+    wrap.appendChild(touchZone);
+
+    const bar = el("div", "row");
+    const menuB = el("button", "btn neon", "Menu");
+    menuB.onclick = () => { ui.menuOpen = !ui.menuOpen; menuB.textContent = ui.menuOpen ? "Close Menu" : "Menu"; updatePlayerOverlays(); };
+    const exitB = el("button", "btn bad", "Exit");
+    exitB.onclick = () => s.back();
+    bar.append(menuB, exitB);
+    wrap.appendChild(bar);
+
+    playMenuBox = el("div");
+    wrap.appendChild(playMenuBox);
+    playShell = wrap;
+    updatePlayerOverlays();
+    return wrap;
+  }
+
+  function render() {
+    if (!root) return;
+    if (ui.playing && playShell) {
+      updatePlayerOverlays();
+      return;
+    }
+    root.textContent = "";
+    const hero = el("div", "hero");
+    const hl = el("div");
+    hl.append(el("h1", "", "🕹️ Arcade"), el("p", "", ui.playing ? ui.playing.title : "Pick a cabinet"));
+    const tBtn = el("button", "btn", "Test");
+    tBtn.onclick = () => { ui.showTest = !ui.showTest; render(); };
+    hero.append(hl);
+    if (typeof pretend !== "undefined") hero.append(tBtn); // only on this building's own test page
+    root.appendChild(hero);
+    if (ui.showTest) root.appendChild(renderTestPanel());
+    if (ui.playing) {
+      root.appendChild(buildPlayerShell());
+    } else {
+      if (ui.msg) root.appendChild(el("div", "notice " + ui.msgKind, ui.msg));
+      root.appendChild(renderShelf());
+    }
+  }
+
+  return {
+    id: "arcade",
+    title: "Arcade",
+    open(box, streetRef) {
+      s = streetRef;
+      if (!document.getElementById("style-arcade")) {
+        const st = document.createElement("style");
+        st.id = "style-arcade";
+        st.textContent = CSS;
+        document.head.appendChild(st);
+      }
+      box.textContent = "";
+      root = el("div");
+      root.id = "place-arcade";
+      box.appendChild(root);
+      loadShelf();
+    },
+    close() {
+      if (ui.playing) exitGame();
+      stopTimersAndHooks();
+      if (root) { root.remove(); root = null; }
+    },
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Building test — My Room</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; overflow-x:hidden; }
+  body { display:flex; flex-direction:column; padding-top:env(safe-area-inset-top, 0px); padding-bottom:env(safe-area-inset-bottom, 0px); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; flex-shrink:0; }
+  #bar #title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:18px; }
+  #place { flex:1; min-height:0; width:100%; max-width:520px; margin:0 auto; display:flex; flex-direction:column; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back" type="button">⬅️ Back</button><b id="title"></b><button id="test-toggle" type="button" style="font-size:14px;padding:8px 10px;">🧪 Test</button></div>
+<div id="test-panel" hidden style="max-width:520px;width:100%;margin:0 auto;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px;background:#090d1a;border-bottom:1px solid rgba(255,255,255,.16);"></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    featureOff: false,
+    drawingsOff: false,
+    lots: false,
+    answers: {},
+    links: {},
+    state: null,
+  };
+
+  function makeSvgUrl(svg) {
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  function makePretendRoomsState() {
+    const now = Date.now();
+    pretend.links["/drawings/d1/picture"] = makeSvgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='320' height='240'><rect width='320' height='240' fill='#0f172a'/><path d='M160 30 L195 130 L125 130 Z' fill='#f87171'/><rect x='135' y='130' width='50' height='55' rx='8' fill='#e2e8f0'/><polygon points='145,185 175,185 160,220' fill='#facc15'/></svg>");
+    pretend.links["/drawings/d2/picture"] = makeSvgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='320' height='240'><rect width='320' height='240' fill='#fef9c3'/><circle cx='160' cy='120' r='55' fill='#fb923c'/><polygon points='115,85 130,45 155,78' fill='#fb923c'/><polygon points='205,85 190,45 165,78' fill='#fb923c'/></svg>");
+    pretend.links["/rooms/kid1/posters/po1/picture"] = pretend.links["/drawings/d2/picture"];
+
+    const items = [
+      { id: "wall-sky", name: "Sunny Sky", kind: "wallpaper", art: "wall-sky", hasPicture: false, price: 0, isForSale: true, isOwned: true },
+      { id: "wall-meadow", name: "Sunny Meadow", kind: "wallpaper", art: "wall-meadow", hasPicture: false, price: 25, isForSale: true, isOwned: true },
+      { id: "wall-stripes", name: "Cozy Stripes", kind: "wallpaper", art: "wall-stripes", hasPicture: false, price: 25, isForSale: true, isOwned: false },
+      { id: "wall-ocean", name: "Deep Ocean", kind: "wallpaper", art: "wall-ocean", hasPicture: false, price: 50, isForSale: true, isOwned: false },
+      { id: "wall-space", name: "Night Galaxy", kind: "wallpaper", art: "wall-space", hasPicture: false, price: 50, isForSale: true, isOwned: false },
+      { id: "wall-castle", name: "Stone Castle", kind: "wallpaper", art: "wall-castle", hasPicture: false, price: 100, isForSale: true, isOwned: false },
+      { id: "dec-plant", name: "Potted Plant", kind: "decoration", art: "dec-plant", hasPicture: false, price: 0, isForSale: true, isOwned: true },
+      { id: "dec-poster", name: "Star Poster", kind: "decoration", art: "dec-poster", hasPicture: false, price: 0, isForSale: true, isOwned: true },
+      { id: "dec-rug", name: "Cozy Rug", kind: "decoration", art: "dec-rug", hasPicture: false, price: 0, isForSale: true, isOwned: true },
+      { id: "dec-lamp", name: "Paper Lantern", kind: "decoration", art: "dec-lamp", hasPicture: false, price: 25, isForSale: true, isOwned: true },
+      { id: "dec-bookshelf", name: "Bookshelf", kind: "decoration", art: "dec-bookshelf", hasPicture: false, price: 50, isForSale: true, isOwned: true },
+      { id: "dec-telescope", name: "Telescope", kind: "decoration", art: "dec-telescope", hasPicture: false, price: 100, isForSale: true, isOwned: false },
+      { id: "dec-lights", name: "String Lights", kind: "decoration", art: "dec-lights", hasPicture: false, price: 50, isForSale: true, isOwned: true },
+      { id: "dec-shelf", name: "Wall Shelf", kind: "decoration", art: "dec-shelf", hasPicture: false, price: 25, isForSale: true, isOwned: true },
+      { id: "dec-tv", name: "Retro TV", kind: "decoration", art: "dec-tv", hasPicture: false, price: 250, isForSale: true, isOwned: false },
+      { id: "custom-trophy", name: "Gold Trophy", kind: "decoration", art: "custom-trophy", hasPicture: false, price: 1200, isForSale: true, isOwned: false },
+      { id: "retired-hat", name: "Old Party Hat", kind: "decoration", art: "retired-hat", hasPicture: false, price: 0, isForSale: false, isOwned: true },
+    ];
+
+    const rooms = {
+      kid1: {
+        color: "sky",
+        wallpaper: "wall-sky",
+        things: [
+          { itemId: "dec-lights", x: 0.5, y: 0.14, size: 2.2, order: 1 },
+          { itemId: "dec-rug", x: 0.5, y: 0.86, size: 1.4, order: 0 },
+          { itemId: "dec-shelf", x: 0.28, y: 0.44, size: 1.1, order: 2 },
+          { itemId: "dec-plant", x: 0.28, y: 0.36, size: 0.75, order: 3 },
+          { itemId: "dec-lamp", x: 0.8, y: 0.72, size: 1, order: 4 },
+        ],
+        posters: [
+          { id: "po1", kind: "drawing", drawingId: "d2", x: 0.7, y: 0.38, size: 1, createdAt: now - 300000 },
+        ],
+        notes: [
+          { id: "n1", roomOwnerId: "kid1", authorId: "kid2", text: "Cool lights! Come visit my room too.", createdAt: now - 120000 },
+        ],
+      },
+      kid2: {
+        color: "purple",
+        wallpaper: "wall-space",
+        things: [
+          { itemId: "dec-lights", x: 0.5, y: 0.14, size: 2.2, order: 1 },
+          { itemId: "dec-telescope", x: 0.76, y: 0.72, size: 1.1, order: 2 },
+          { itemId: "dec-bookshelf", x: 0.22, y: 0.68, size: 1.2, order: 2 },
+        ],
+        posters: [],
+        notes: [],
+      },
+      kid3: {
+        color: "orange",
+        wallpaper: "wall-meadow",
+        things: [
+          { itemId: "dec-tv", x: 0.5, y: 0.68, size: 1.15, order: 1 },
+          { itemId: "dec-plant", x: 0.18, y: 0.74, size: 1, order: 2 },
+        ],
+        posters: [],
+        notes: [],
+      },
+      admin: {
+        color: "blue",
+        wallpaper: "wall-castle",
+        things: [
+          { itemId: "dec-bookshelf", x: 0.25, y: 0.68, size: 1.2, order: 1 },
+          { itemId: "dec-lamp", x: 0.78, y: 0.7, size: 1, order: 2 },
+        ],
+        posters: [],
+        notes: [],
+      },
+    };
+
+    const drawings = [
+      { id: "d1", accountId: "kid1", title: "Night Rocket", isShared: false, createdAt: now - 500000, updatedAt: now - 500000 },
+      { id: "d2", accountId: "kid1", title: "Orange Cat", isShared: true, createdAt: now - 400000, updatedAt: now - 400000 },
+    ];
+
+    const pages = [
+      { id: "pg1", accountId: "kid1", title: "Page 1", stickers: [{ sticker: "star", x: 0.3, y: 0.3, size: 1.2, rotation: -15 }, { sticker: "rainbow", x: 0.65, y: 0.5, size: 1.4, rotation: 10 }], createdAt: now - 200000, updatedAt: now - 200000 },
+    ];
+
+    return { items, rooms, drawings, pages, coins: { balance: 1000, earnedToday: 30, mostPerDay: 100 } };
+  }
+
+  pretend.state = makePretendRoomsState();
+
+  const street = {
+    me: { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" },
+    people: [
+      { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue", isActive: true },
+      { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green", isActive: true },
+      { id: "kid2", role: "kid", displayName: "Kid 2", avatar: "cat", color: "purple", isActive: true },
+      { id: "kid3", role: "kid", displayName: "Kid 3", avatar: "star", color: "orange", isActive: true },
+      { id: "paused1", role: "kid", displayName: "Sam (Away)", avatar: "owl", color: "teal", isActive: false },
+    ],
+    features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    start: null,
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 1100 : 140));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      if (pretend.featureOff || !this.features.rooms) {
+        return { status: 403, body: { ok: false, code: "FEATURE_OFF", message: "My Room is closed right now." } };
+      }
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Nothing pretend for " + method + " " + path } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) {
+      const base = path.split("?")[0];
+      return pretend.links[base] ?? "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80'><rect width='80' height='80' fill='%23334155'/></svg>";
+    },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id_" + Math.random().toString(36).slice(2) + Date.now().toString(36); },
+    face(name) { return { fox:"🦊", owl:"🦉", panda:"🐼", lion:"🦁", dragon:"🐲", unicorn:"🦄", rocket:"🚀", star:"⭐", cat:"🐱", bear:"🐻", frog:"🐸" }[name] ?? "🏠"; },
+    keep(name, value) {
+      const key = (this.me?.id ?? "nobody") + ":" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem((this.me?.id ?? "nobody") + ":" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave(why) {
+      backs.length = 0;
+      PLACE.close();
+      document.getElementById("place").textContent = why === "closed" ? "That's closed right now" : "(back on the street)";
+    },
+    meChanged(account) { Object.assign(this.me, account); const p = this.people.find((x) => x.id === account.id); if (p) Object.assign(p, account); },
+  };
+
+  pretend.answers["GET /rooms/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    if (id === "me") return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Use your own id, not me." } };
+    const r = pretend.state.rooms[id] ?? (pretend.state.rooms[id] = { color: "sky", wallpaper: "wall-sky", things: [], posters: [], notes: [] });
+    if (pretend.lots && id === street.me.id) {
+      const copy = structuredClone(r);
+      for (let i = 0; i < 10; i++) copy.notes.push({ id: "lot_n_" + i, roomOwnerId: id, authorId: i % 2 ? "kid2" : "kid3", text: "Note #" + (i + 1) + " — awesome room!", createdAt: Date.now() - i * 10000 });
+      return { status: 200, body: { ok: true, room: copy } };
+    }
+    return { status: 200, body: { ok: true, room: r } };
+  };
+
+  pretend.answers["PUT /rooms/me"] = (body) => {
+    const r = pretend.state.rooms[street.me.id];
+    if ((body?.things?.length || 0) > 60) return { status: 409, body: { ok: false, code: "TOO_MANY", message: "Your room is full (60 things max)." } };
+    r.color = body.color;
+    r.wallpaper = body.wallpaper;
+    r.things = body.things ?? [];
+    return { status: 200, body: { ok: true, room: r } };
+  };
+
+  pretend.answers["POST /rooms/me/posters"] = async (body, path) => {
+    const r = pretend.state.rooms[street.me.id];
+    if (r.posters.length >= 12) return { status: 409, body: { ok: false, code: "TOO_MANY", message: "You already have 12 posters!" } };
+    const isBlob = typeof Blob !== "undefined" && body instanceof Blob;
+    if (isBlob) {
+      const params = new URLSearchParams(path.split("?")[1] || "");
+      const id = params.get("id") || street.newId();
+      pretend.links["/rooms/" + street.me.id + "/posters/" + id + "/picture"] = URL.createObjectURL(body);
+      const poster = { id, kind: "image", drawingId: null, x: Number(params.get("x") || 0.5), y: Number(params.get("y") || 0.36), size: Number(params.get("size") || 1), createdAt: Date.now() };
+      r.posters.push(poster);
+      return { status: 200, body: { ok: true, poster } };
+    }
+    const id = body.id || street.newId();
+    const d = pretend.state.drawings.find((x) => x.id === body.drawingId);
+    if (!d || d.accountId !== street.me.id) return { status: 403, body: { ok: false, code: "NOT_YOUR_DRAWING", message: "You can only hang your own drawings." } };
+    d.isShared = true;
+    pretend.links["/rooms/" + street.me.id + "/posters/" + id + "/picture"] = pretend.links["/drawings/" + d.id + "/picture"];
+    const poster = { id, kind: "drawing", drawingId: d.id, x: body.x ?? 0.5, y: body.y ?? 0.36, size: body.size ?? 1, createdAt: Date.now() };
+    r.posters.push(poster);
+    return { status: 200, body: { ok: true, poster } };
+  };
+
+  pretend.answers["PATCH /rooms/me/posters/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[4]);
+    const p = pretend.state.rooms[street.me.id].posters.find((x) => x.id === id);
+    if (!p) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Poster gone." } };
+    if (typeof body.x === "number") p.x = body.x;
+    if (typeof body.y === "number") p.y = body.y;
+    if (typeof body.size === "number") p.size = body.size;
+    return { status: 200, body: { ok: true, poster: p } };
+  };
+
+  pretend.answers["DELETE /rooms/me/posters/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[4]);
+    const r = pretend.state.rooms[street.me.id];
+    r.posters = r.posters.filter((x) => x.id !== id);
+    return { status: 200, body: { ok: true } };
+  };
+
+  pretend.answers["POST /rooms/:id/notes"] = (body, path) => {
+    const ownerId = decodeURIComponent(path.split("/")[2]);
+    const text = typeof body?.text === "string" ? body.text.trim() : "";
+    if (!text || [...text].length > 200) return { status: 400, body: { ok: false, code: "INVALID_NOTE", message: "Write 1 to 200 characters." } };
+    const r = pretend.state.rooms[ownerId];
+    const note = { id: body.id || street.newId(), roomOwnerId: ownerId, authorId: street.me.id, text, createdAt: Date.now() };
+    r.notes.unshift(note);
+    return { status: 200, body: { ok: true, note } };
+  };
+
+  pretend.answers["DELETE /rooms/:id/notes/:noteId"] = (body, path) => {
+    const parts = path.split("?")[0].split("/");
+    const ownerId = decodeURIComponent(parts[2]);
+    const noteId = decodeURIComponent(parts[4]);
+    const r = pretend.state.rooms[ownerId];
+    r.notes = r.notes.filter((n) => n.id !== noteId);
+    return { status: 200, body: { ok: true } };
+  };
+
+  pretend.answers["POST /notices/read"] = () => ({ status: 200, body: { ok: true } });
+  pretend.answers["GET /coins/items"] = () => ({ status: 200, body: { ok: true, items: pretend.state.items } });
+  pretend.answers["GET /coins/me"] = () => ({ status: 200, body: { ok: true, ...pretend.state.coins } });
+  pretend.answers["POST /coins/items/:id/buy"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[3]);
+    const item = pretend.state.items.find((i) => i.id === id);
+    if (!item || !item.isForSale) return { status: 409, body: { ok: false, code: "NOT_FOR_SALE", message: "That isn't for sale right now." } };
+    if (item.isOwned) return { status: 409, body: { ok: false, code: "ALREADY_OWNED", message: "You already own that." } };
+    if (pretend.state.coins.balance < item.price) return { status: 409, body: { ok: false, code: "NOT_ENOUGH_COINS", message: "Need more coins." } };
+    pretend.state.coins.balance -= item.price;
+    item.isOwned = true;
+    return { status: 200, body: { ok: true, balance: pretend.state.coins.balance, item } };
+  };
+
+  pretend.answers["GET /drawings"] = () => ({ status: 200, body: { ok: true, drawings: pretend.state.drawings.filter((d) => d.accountId === street.me.id) } });
+  pretend.answers["GET /drawings/pages"] = () => ({ status: 200, body: { ok: true, pages: pretend.state.pages.filter((p) => p.accountId === street.me.id) } });
+  pretend.answers["PUT /drawings/pages/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[3]);
+    if ((body?.stickers?.length || 0) > 100) return { status: 409, body: { ok: false, code: "TOO_MANY", message: "Max 100 stickers per page." } };
+    let pg = pretend.state.pages.find((p) => p.id === id);
+    if (pg) { pg.title = body.title; pg.stickers = body.stickers; pg.updatedAt = Date.now(); }
+    else { pg = { id, accountId: street.me.id, title: body.title, stickers: body.stickers, createdAt: Date.now(), updatedAt: Date.now() }; pretend.state.pages.unshift(pg); }
+    return { status: 200, body: { ok: true, page: pg } };
+  };
+  pretend.answers["DELETE /drawings/pages/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[3]);
+    pretend.state.pages = pretend.state.pages.filter((p) => p.id !== id);
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["PATCH /accounts/me"] = (body) => {
+    const updated = { ...street.me };
+    if (body.avatar) updated.avatar = body.avatar;
+    if (body.color) updated.color = body.color;
+    return { status: 200, body: { ok: true, account: updated } };
+  };
+
+  function renderTestPanel() {
+    const panel = document.getElementById("test-panel");
+    panel.innerHTML = "";
+    [
+      { key: "offline", label: "No internet" },
+      { key: "slow", label: "Slow internet" },
+      { key: "lots", label: "Lots of notes" },
+      { key: "featureOff", label: "Rooms off" },
+      { key: "drawingsOff", label: "Drawings off" },
+    ].forEach((t) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = (pretend[t.key] ? "● " : "○ ") + t.label;
+      b.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;" + (pretend[t.key] ? "border-color:#7dd3fc;color:#7dd3fc;" : "");
+      b.onclick = () => {
+        pretend[t.key] = !pretend[t.key];
+        if (t.key === "featureOff") street.features.rooms = !pretend.featureOff;
+        if (t.key === "drawingsOff") street.features.drawings = !pretend.drawingsOff;
+        renderTestPanel();
+      };
+      panel.appendChild(b);
+    });
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.textContent = "Switch: " + (street.me.id === "kid1" ? "Admin" : "Kid 1");
+    sw.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;border-color:#38bdf8;";
+    sw.onclick = () => {
+      backs.length = 0;
+      PLACE.close();
+      street.me = street.me.id === "kid1"
+        ? { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue" }
+        : { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" };
+      street.title(PLACE.title);
+      PLACE.open(document.getElementById("place"), street);
+      renderTestPanel();
+    };
+    panel.appendChild(sw);
+  }
+
+  document.getElementById("test-toggle").onclick = () => {
+    const p = document.getElementById("test-panel");
+    p.hidden = !p.hidden;
+    if (!p.hidden) renderTestPanel();
+  };
+
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+  const PLACE = {
+    id: "rooms",
+    title: "My Room",
+    _state: null,
+
+    open(box, street) {
+      this.close();
+
+      const ROOM_COLORS = {
+        sky:    { wall: "#0284c7", roof: "#0c4a6e", neon: "#7dd3fc", pale: "#e0f2fe" },
+        blue:   { wall: "#2563eb", roof: "#1e3a8a", neon: "#38bdf8", pale: "#dbeafe" },
+        green:  { wall: "#16a34a", roof: "#14532d", neon: "#4ade80", pale: "#dcfce7" },
+        purple: { wall: "#7c3aed", roof: "#4c1d95", neon: "#c084fc", pale: "#f3e8ff" },
+        orange: { wall: "#ea580c", roof: "#7c2d12", neon: "#fb923c", pale: "#ffedd5" },
+        pink:   { wall: "#db2777", roof: "#831843", neon: "#f472b6", pale: "#fce7f3" },
+        red:    { wall: "#dc2626", roof: "#7f1d1d", neon: "#f87171", pale: "#fee2e2" },
+        teal:   { wall: "#0d9488", roof: "#134e4a", neon: "#2dd4bf", pale: "#ccfbf1" },
+        yellow: { wall: "#ca8a04", roof: "#713f12", neon: "#facc15", pale: "#fef9c3" },
+      };
+      const PERSON_COLOR_NAMES = ["blue", "green", "purple", "orange", "pink", "red", "teal", "yellow"];
+      const AVATAR_NAMES = ["fox", "owl", "panda", "lion", "dragon", "unicorn", "rocket", "star", "cat", "bear", "frog"];
+      const STICKERS = [
+        { id: "star", emoji: "⭐" }, { id: "heart", emoji: "❤️" }, { id: "rainbow", emoji: "🌈" }, { id: "sun", emoji: "☀️" },
+        { id: "moon", emoji: "🌙" }, { id: "flower", emoji: "🌸" }, { id: "puppy", emoji: "🐶" }, { id: "kitten", emoji: "🐱" },
+        { id: "butterfly", emoji: "🦋" }, { id: "dinosaur", emoji: "🦕" }, { id: "car", emoji: "🚗" }, { id: "pizza", emoji: "🍕" },
+      ];
+      const MAX_THINGS = 60;
+      const MAX_POSTERS = 12;
+      const MAX_STICKERS = 100;
+      const MAX_NOTE_CHARS = 200;
+
+      const state = {
+        alive: true,
+        box,
+        street,
+        root: null,
+        screen: "room", // "room" | "decorate" | "shop" | "visit" | "stickers" | "me"
+        viewingOwnerId: street.me.id,
+        room: null,
+        items: [],
+        coins: { balance: 0, earnedToday: 0, mostPerDay: 100 },
+        placingItemId: null,
+        selectedThingIdx: null,
+        selectedPosterId: null,
+        saveTimer: null,
+        pages: [],
+        activePageId: null,
+        placingStickerId: null,
+        selectedStickerIdx: null,
+        stickerSaveTimer: null,
+        buyingId: null,
+        statusMsg: "",
+        gen: 0,
+      };
+      this._state = state;
+
+      box.innerHTML = "";
+      const root = document.createElement("div");
+      root.id = "place-rooms";
+      const style = document.createElement("style");
+      style.textContent = `
+        @keyframes roomsTwinkle { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.86); } }
+        @keyframes roomsTvWave { 0% { transform: translateX(0); } 100% { transform: translateX(-24px); } }
+        #place-rooms {
+          flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column;
+          background: #090d1a; border: 2px solid var(--rm-neon, #7dd3fc); border-radius: 18px 18px 0 0;
+          color: #f8fafc; font: 16px/1.35 system-ui, sans-serif; overflow: hidden; position: relative;
+        }
+        #place-rooms * { box-sizing: border-box; }
+        #place-rooms button {
+          font: 600 15px system-ui, sans-serif; min-height: 48px; min-width: 48px;
+          border-radius: 14px; border: 1.5px solid rgba(255,255,255,.2); background: #090d1a;
+          color: #f8fafc; padding: 8px 12px; cursor: pointer;
+        }
+        #place-rooms button:disabled { opacity: .45; cursor: default; }
+        #place-rooms .rm-head {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          padding: 8px 12px; background: rgba(9,13,26,.94); border-bottom: 1.5px solid var(--rm-neon, #7dd3fc); flex-shrink: 0;
+        }
+        #place-rooms .rm-status { font-size: 13px; color: #fef08a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #place-rooms .rm-stage-wrap { flex: 1; min-height: 220px; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+        #place-rooms .rm-stage {
+          flex: 1; min-height: 240px; position: relative; overflow: hidden; width: 100%;
+          background: var(--rm-wall, #0284c7);
+        }
+        #place-rooms .rm-wallpaper { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+        #place-rooms .rm-floor {
+          position: absolute; left: 0; right: 0; bottom: 0; height: 22%;
+          background: linear-gradient(180deg, rgba(15,23,42,.35), rgba(15,23,42,.75));
+          border-top: 3px solid rgba(255,255,255,.28); pointer-events: none;
+        }
+        #place-rooms .rm-item {
+          position: absolute; transform: translate(-50%, -50%); padding: 0; border: none; background: transparent;
+          min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center;
+          cursor: pointer; touch-action: manipulation;
+        }
+        #place-rooms .rm-item.sel { outline: 3px dashed #fef08a; outline-offset: 2px; border-radius: 10px; background: rgba(254,240,138,.12); }
+        #place-rooms .rm-poster-img { width: 78px; height: 78px; object-fit: contain; background: #fff; border: 3px solid #fef9c3; border-radius: 6px; box-shadow: 0 4px 10px rgba(0,0,0,.45); display: block; }
+        #place-rooms .rm-bulb { animation: roomsTwinkle 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+        #place-rooms .rm-tv-wave { animation: roomsTvWave 3.2s linear infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          #place-rooms .rm-bulb { animation: none; }
+          #place-rooms .rm-tv-wave { animation: none; }
+        }
+        #place-rooms .rm-actions {
+          flex-shrink: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+          padding: 8px 10px; background: rgba(9,13,26,.96); border-top: 1.5px solid rgba(255,255,255,.16);
+        }
+        #place-rooms .rm-actions.three { grid-template-columns: repeat(3, 1fr); }
+        #place-rooms .rm-dock {
+          flex-shrink: 0; max-height: 46%; overflow-y: auto; background: rgba(9,13,26,.97);
+          border-top: 2px solid var(--rm-neon, #7dd3fc); padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+          display: flex; flex-direction: column; gap: 8px;
+        }
+        #place-rooms .rm-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; align-items: center; }
+        #place-rooms .rm-chip { flex: 0 0 auto; min-height: 44px; padding: 6px 10px; font-size: 14px; display: flex; align-items: center; gap: 5px; }
+        #place-rooms .rm-chip.sel { background: var(--rm-neon, #7dd3fc); color: #090d1a; border-color: #fff; font-weight: 800; }
+        #place-rooms .rm-swatch { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; padding: 0; flex-shrink: 0; }
+        #place-rooms .rm-swatch.sel { outline: 3px solid #fef08a; outline-offset: 2px; }
+        #place-rooms .rm-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+        #place-rooms .rm-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+        #place-rooms .rm-card {
+          background: #0f172a; border: 1.5px solid rgba(255,255,255,.18); border-radius: 16px;
+          padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+        }
+        #place-rooms .rm-notes-strip {
+          flex-shrink: 0; max-height: 112px; overflow-y: auto; padding: 6px 10px;
+          background: rgba(15,23,42,.95); border-top: 1px solid rgba(254,240,138,.35);
+          display: flex; flex-direction: column; gap: 6px;
+        }
+        #place-rooms .rm-note-item {
+          background: #fef9c3; color: #0f172a; border-radius: 10px; padding: 6px 10px;
+          display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px;
+        }
+        #place-rooms .rm-note-item button { min-height: 36px; min-width: 36px; padding: 2px 8px; font-size: 13px; background: #fee2e2; color: #7f1d1d; border-color: #f87171; }
+        #place-rooms .stk-page {
+          flex: 1; min-height: 260px; position: relative; background: #fffbeb; border: 4px solid #fef08a;
+          border-radius: 14px; overflow: hidden; margin: 8px;
+        }
+        #place-rooms .stk-item {
+          position: absolute; transform: translate(-50%, -50%) rotate(var(--rot, 0deg));
+          font-size: var(--sz, 42px); background: transparent; border: none; padding: 2px; min-width: 44px; min-height: 44px;
+          line-height: 1; cursor: pointer;
+        }
+        #place-rooms .stk-item.sel { outline: 3px dashed #7c3aed; border-radius: 10px; background: rgba(124,58,237,.12); }
+        #place-rooms .rm-modal-bd { position: absolute; inset: 0; background: rgba(5,9,20,.85); z-index: 40; display: flex; align-items: center; justify-content: center; padding: 12px; }
+        #place-rooms .rm-modal { width: 100%; max-width: 460px; max-height: 90%; overflow-y: auto; background: #090d1a; border: 2px solid #facc15; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+        #place-rooms .rm-modal-row { display: flex; gap: 8px; flex-wrap: wrap; }
+        #place-rooms .rm-modal-row button { flex: 1; }
+        #place-rooms .rm-input { width: 100%; min-height: 48px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.3); background: #0f172a; color: #f8fafc; font: 16px system-ui, sans-serif; padding: 8px 12px; }
+        #place-rooms .go-btn { background: #facc15; color: #090d1a; border-color: #fef08a; font-weight: 800; }
+        #place-rooms .danger-btn { background: #7f1d1d; color: #fff; border-color: #f87171; }
+      `;
+      root.appendChild(style);
+      box.appendChild(root);
+      state.root = root;
+
+      function palette(c) { return ROOM_COLORS[c] ?? ROOM_COLORS.sky; }
+      function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+      function itemById(id) { return state.items.find((i) => i.id === id) ?? { id, name: id, kind: "decoration", art: id, hasPicture: false }; }
+      function personById(id) { return street.people.find((p) => p.id === id) ?? { id, displayName: "Someone", avatar: "star", color: "blue" }; }
+      function isMine() { return state.viewingOwnerId === street.me.id; }
+      function handleCommonError(res) {
+        if (!state.alive) return true;
+        const c = res?.body?.code;
+        if (c === "NOT_LOGGED_IN" || c === "ACCOUNT_OFF") return true;
+        if (c === "FEATURE_OFF") { street.leave("closed"); return true; }
+        return false;
+      }
+
+      // ---- 15 BUILT-IN SVG PIECES ----
+      function wallSvg(art, colorKey) {
+        const pal = palette(colorKey);
+        if (art === "wall-sky") {
+          return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" class="rm-wallpaper"><rect width="360" height="320" fill="${pal.wall}"/><rect width="360" height="320" fill="#fff" opacity=".22"/><circle cx="270" cy="78" r="40" fill="#fde047" opacity=".3"/><circle cx="270" cy="78" r="27" fill="#facc15"/><g transform="translate(110 85) scale(1)" fill="#fff" opacity=".85"><ellipse cx="0" cy="0" rx="34" ry="12"/><circle cx="-10" cy="-9" r="13"/><circle cx="10" cy="-12" r="16"/></g><g transform="translate(185 150) scale(0.75)" fill="#fff" opacity=".85"><ellipse cx="0" cy="0" rx="34" ry="12"/><circle cx="-10" cy="-9" r="13"/><circle cx="10" cy="-12" r="16"/></g><g transform="translate(60 185) scale(0.6)" fill="#fff" opacity=".85"><ellipse cx="0" cy="0" rx="34" ry="12"/><circle cx="-10" cy="-9" r="13"/><circle cx="10" cy="-12" r="16"/></g></svg>`;
+        }
+        if (art === "wall-meadow") {
+          return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" class="rm-wallpaper"><rect width="360" height="320" fill="#38bdf8"/><circle cx="65" cy="58" r="28" fill="#facc15"/><path d="M0 215 Q90 175 180 210 T360 200 L360 320 L0 320 Z" fill="#22c55e"/><circle cx="80" cy="235" r="5" fill="#f472b6"/><circle cx="200" cy="240" r="5" fill="#facc15"/><circle cx="300" cy="230" r="5" fill="#fff"/></svg>`;
+        }
+        if (art === "wall-stripes") {
+          let stripes = "";
+          for (let i = 0; i < 12; i++) stripes += `<rect x="${i * 30}" width="15" height="320" fill="${pal.pale}" opacity=".18"/>`;
+          return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" class="rm-wallpaper"><rect width="360" height="320" fill="${pal.wall}"/>${stripes}</svg>`;
+        }
+        if (art === "wall-ocean") {
+          return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" class="rm-wallpaper"><rect width="360" height="320" fill="#0c4a6e"/><path d="M0 90 Q90 70 180 90 T360 90 V320 H0 Z" fill="#0369a1"/><path d="M0 165 Q90 145 180 165 T360 165 V320 H0 Z" fill="#0284c7" opacity=".75"/><circle cx="70" cy="140" r="7" fill="none" stroke="#bae6fd" stroke-width="2"/><circle cx="260" cy="110" r="10" fill="none" stroke="#bae6fd" stroke-width="2"/><circle cx="210" cy="195" r="6" fill="none" stroke="#bae6fd" stroke-width="2"/></svg>`;
+        }
+        if (art === "wall-space") {
+          return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" class="rm-wallpaper"><rect width="360" height="320" fill="#090d1a"/><circle cx="95" cy="95" r="34" fill="#a855f7" opacity=".45"/><circle cx="270" cy="70" r="24" fill="#38bdf8" opacity=".4"/><ellipse cx="270" cy="70" rx="44" ry="10" fill="none" stroke="#fde047" stroke-width="3" transform="rotate(-18 270 70)"/><circle cx="45" cy="40" r="2.5" fill="#fff"/><circle cx="150" cy="35" r="2" fill="#fef08a"/><circle cx="205" cy="120" r="3" fill="#fff"/><circle cx="320" cy="160" r="2.5" fill="#fff"/><circle cx="65" cy="180" r="2" fill="#fff"/></svg>`;
+        }
+        if (art === "wall-castle") {
+          let bricks = "";
+          for (let r = 0; r < 10; r++) {
+            const y = r * 32;
+            const off = (r % 2) * 24;
+            for (let x = -24; x < 360; x += 48) {
+              bricks += `<rect x="${x + off + 2}" y="${y + 2}" width="44" height="28" rx="4" fill="#475569" opacity=".65"/>`;
+            }
+          }
+          return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" class="rm-wallpaper"><rect width="360" height="320" fill="#1e293b"/>${bricks}</svg>`;
+        }
+        return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" class="rm-wallpaper"><rect width="360" height="320" fill="${pal.wall}"/></svg>`;
+      }
+
+      // A wallpaper is saved by its shop id. Ones the parent added have a picture instead of a drawing.
+      function wallFor(itemId, colorKey) {
+        const item = itemById(itemId);
+        if (item.hasPicture) {
+          return `<img class="rm-wallpaper" alt="" style="object-fit:cover;" src="${street.link("/coins/items/" + encodeURIComponent(item.id) + "/picture")}">`;
+        }
+        return wallSvg(item.art, colorKey);
+      }
+
+      function thingSvg(item, size) {
+        const art = item.art;
+        const s = Math.max(0.5, size || 1);
+        if (item.hasPicture) {
+          const url = street.link("/coins/items/" + encodeURIComponent(item.id) + "/picture");
+          return { html: `<img src="${url}" alt="" style="width:${Math.round(64 * s)}px;height:${Math.round(64 * s)}px;object-fit:contain;display:block;pointer-events:none;">`, w: 64 * s, h: 64 * s };
+        }
+        if (art === "dec-plant") {
+          const w = 58 * s, h = 76 * s;
+          return { html: `<svg width="${w}" height="${h}" viewBox="0 0 60 80" style="display:block;pointer-events:none;"><ellipse cx="30" cy="34" rx="14" ry="22" fill="#22c55e"/><ellipse cx="16" cy="40" rx="10" ry="15" transform="rotate(-28 16 40)" fill="#16a34a"/><ellipse cx="44" cy="40" rx="10" ry="15" transform="rotate(28 44 40)" fill="#4ade80"/><polygon points="16,52 44,52 38,76 22,76" fill="#c2410c" stroke="#090d1a" stroke-width="2"/><rect x="13" y="48" width="34" height="7" rx="3" fill="#ea580c" stroke="#090d1a" stroke-width="2"/></svg>`, w, h };
+        }
+        if (art === "dec-poster") {
+          const w = 62 * s, h = 76 * s;
+          return { html: `<svg width="${w}" height="${h}" viewBox="0 0 64 78" style="display:block;pointer-events:none;"><rect x="3" y="3" width="58" height="72" rx="6" fill="#1e1b4b" stroke="#fef08a" stroke-width="4"/><polygon points="32,16 38,31 54,31 41,41 46,56 32,46 18,56 23,41 10,31 26,31" fill="#facc15"/></svg>`, w, h };
+        }
+        if (art === "dec-rug") {
+          const w = 136 * s, h = 50 * s;
+          return { html: `<svg width="${w}" height="${h}" viewBox="0 0 140 52" style="display:block;pointer-events:none;"><ellipse cx="70" cy="26" rx="66" ry="21" fill="#db2777" stroke="#fef08a" stroke-width="3"/><ellipse cx="70" cy="26" rx="46" ry="13" fill="none" stroke="#fce7f3" stroke-width="3" stroke-dasharray="6 4"/></svg>`, w, h };
+        }
+        if (art === "dec-lamp") {
+          const w = 54 * s, h = 78 * s;
+          return { html: `<svg width="${w}" height="${h}" viewBox="0 0 56 80" style="display:block;pointer-events:none;"><line x1="28" y1="0" x2="28" y2="18" stroke="#fef08a" stroke-width="3"/><ellipse cx="28" cy="40" rx="20" ry="22" fill="#fef08a" stroke="#f59e0b" stroke-width="3"/><line x1="12" y1="34" x2="44" y2="34" stroke="#f59e0b" stroke-width="2"/><line x1="12" y1="46" x2="44" y2="46" stroke="#f59e0b" stroke-width="2"/><rect x="20" y="61" width="16" height="5" rx="2" fill="#78350f"/></svg>`, w, h };
+        }
+        if (art === "dec-bookshelf") {
+          const w = 78 * s, h = 92 * s;
+          return { html: `<svg width="${w}" height="${h}" viewBox="0 0 80 94" style="display:block;pointer-events:none;"><rect x="4" y="4" width="72" height="86" rx="6" fill="#78350f" stroke="#451a03" stroke-width="3"/><rect x="10" y="12" width="60" height="22" fill="#451a03"/><rect x="14" y="15" width="9" height="19" fill="#ef4444"/><rect x="24" y="17" width="8" height="17" fill="#38bdf8"/><rect x="33" y="14" width="10" height="20" fill="#4ade80"/><rect x="10" y="40" width="60" height="22" fill="#451a03"/><rect x="18" y="43" width="10" height="19" fill="#facc15"/><rect x="30" y="45" width="9" height="17" fill="#c084fc"/><rect x="10" y="68" width="60" height="16" fill="#451a03"/></svg>`, w, h };
+        }
+        if (art === "dec-telescope") {
+          const w = 74 * s, h = 84 * s;
+          return { html: `<svg width="${w}" height="${h}" viewBox="0 0 76 86" style="display:block;pointer-events:none;"><line x1="38" y1="42" x2="18" y2="82" stroke="#cbd5e1" stroke-width="4" stroke-linecap="round"/><line x1="38" y1="42" x2="58" y2="82" stroke="#cbd5e1" stroke-width="4" stroke-linecap="round"/><line x1="38" y1="42" x2="38" y2="82" stroke="#94a3b8" stroke-width="4" stroke-linecap="round"/><rect x="16" y="20" width="46" height="16" rx="6" transform="rotate(-24 38 28)" fill="#f8fafc" stroke="#1e3a8a" stroke-width="3"/><circle cx="58" cy="18" r="7" fill="#38bdf8"/></svg>`, w, h };
+        }
+        if (art === "dec-lights") {
+          const w = Math.min(340, 140 * s), h = 42;
+          const colors = ["#f87171", "#facc15", "#4ade80", "#38bdf8", "#c084fc", "#fb923c", "#f472b6"];
+          let bulbs = "";
+          for (let i = 0; i < 9; i++) {
+            const bx = 18 + i * 33;
+            const by = 14 + Math.sin((i / 8) * Math.PI) * 14;
+            const col = colors[i % colors.length];
+            bulbs += `<circle class="rm-bulb" cx="${bx}" cy="${by + 6}" r="7" fill="${col}" style="animation-delay:${(i * 0.43).toFixed(2)}s"/>`;
+          }
+          return { html: `<svg width="${w}" height="${h}" viewBox="0 0 300 42" style="display:block;pointer-events:none;"><path d="M4 8 Q150 38 296 8" fill="none" stroke="#1e293b" stroke-width="3"/>${bulbs}</svg>`, w, h };
+        }
+        if (art === "dec-shelf") {
+          const w = 104 * s, h = 28 * s;
+          return { html: `<svg width="${w}" height="${h}" viewBox="0 0 110 30" style="display:block;pointer-events:none;"><rect x="2" y="4" width="106" height="12" rx="4" fill="#b45309" stroke="#451a03" stroke-width="2.5"/><rect x="16" y="16" width="10" height="12" fill="#78350f"/><rect x="84" y="16" width="10" height="12" fill="#78350f"/></svg>`, w, h };
+        }
+        if (art === "dec-tv") {
+          const w = 86 * s, h = 72 * s;
+          return { html: `<svg width="${w}" height="${h}" viewBox="0 0 90 74" style="display:block;pointer-events:none;"><line x1="34" y1="14" x2="22" y2="2" stroke="#cbd5e1" stroke-width="3" stroke-linecap="round"/><line x1="56" y1="14" x2="68" y2="2" stroke="#cbd5e1" stroke-width="3" stroke-linecap="round"/><rect x="6" y="14" width="78" height="50" rx="10" fill="#1e293b" stroke="#94a3b8" stroke-width="3"/><clipPath id="rmTvClip"><rect x="14" y="22" width="52" height="34" rx="5"/></clipPath><rect x="14" y="22" width="52" height="34" rx="5" fill="#0284c7"/><g clip-path="url(#rmTvClip)"><path class="rm-tv-wave" d="M0 44 Q12 34 24 44 T48 44 T72 44 T96 44 V60 H0 Z" fill="#4ade80"/><circle cx="34" cy="33" r="6" fill="#facc15"/></g><circle cx="75" cy="32" r="4" fill="#f87171"/><circle cx="75" cy="46" r="4" fill="#38bdf8"/><rect x="20" y="64" width="12" height="8" rx="2" fill="#475569"/><rect x="58" y="64" width="12" height="8" rx="2" fill="#475569"/></svg>`, w, h };
+        }
+        // Unknown art fallback: plain box with name
+        return { html: `<div style="padding:6px 10px;border-radius:10px;background:#0f172a;border:2px solid #cbd5e1;color:#f8fafc;font-size:13px;font-weight:700;white-space:nowrap;">${escapeText(item.name)}</div>`, w: 84, h: 36 };
+      }
+      function escapeText(s) {
+        return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+      }
+
+      // ---- SAVE ROOM ----
+      function scheduleRoomSave() {
+        if (!isMine() || !state.room) return;
+        clearTimeout(state.saveTimer);
+        street.keep(UNSAVED_ROOM, roomToSave());
+        state.statusMsg = "Saving soon…";
+        updateStatusBar();
+        state.saveTimer = setTimeout(() => saveRoomNow(), 900);
+      }
+
+      const UNSAVED_ROOM = "rooms:unsaved";
+      function roomToSave() {
+        return { color: state.room.color, wallpaper: state.room.wallpaper, things: state.room.things };
+      }
+      // Changes that never made it to the server go back on top, then get sent.
+      function useKeptRoom() {
+        const kept = street.kept(UNSAVED_ROOM);
+        if (!kept) return;
+        Object.assign(state.room, kept);
+        clearTimeout(state.saveTimer);
+        state.saveTimer = setTimeout(() => saveRoomNow(), 900);
+      }
+
+      async function saveRoomNow() {
+        if (!state.alive || !isMine() || !state.room) return;
+        clearTimeout(state.saveTimer);
+        state.saveTimer = null;
+        try {
+          const sending = roomToSave();
+          const sent = JSON.stringify(sending);
+          const res = await street.ask("PUT", "/rooms/me", sending);
+          if ((res.body?.ok || res.body?.code === "NOT_YOUR_ITEM") && JSON.stringify(street.kept(UNSAVED_ROOM)) === sent) {
+            street.keep(UNSAVED_ROOM, null);
+          }
+          if (!state.alive) return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok) {
+            state.statusMsg = "Saved ✓";
+            updateStatusBar();
+          } else if (res.body?.code === "NOT_YOUR_ITEM") {
+            state.statusMsg = "Reloading room…";
+            await loadRoom(street.me.id);
+          } else {
+            state.statusMsg = res.body?.message || "Couldn't save right now.";
+            updateStatusBar();
+          }
+        } catch {
+          if (!state.alive) return;
+          state.statusMsg = "No signal — kept on this phone.";
+          updateStatusBar();
+          if (!state.saveTimer) state.saveTimer = setTimeout(() => saveRoomNow(), 8000);
+        }
+      }
+
+      function updateStatusBar() {
+        const el = root.querySelector("#rm-status-text");
+        if (el) el.textContent = state.statusMsg;
+      }
+
+      // ---- LOAD DATA ----
+      async function loadInitial() {
+        const myGen = state.gen;
+        root.replaceChildren(style);
+        { const ld = document.createElement("div"); ld.style.cssText = "margin:auto;text-align:center;padding:24px;"; ld.textContent = "🏠 Opening your room…"; root.appendChild(ld); }
+        try {
+          const [rRes, iRes, cRes] = await Promise.all([
+            street.ask("GET", "/rooms/" + encodeURIComponent(street.me.id)),
+            street.ask("GET", "/coins/items"),
+            street.ask("GET", "/coins/me"),
+          ]);
+          if (!state.alive || state.gen !== myGen) return;
+          if (handleCommonError(rRes) || handleCommonError(iRes) || handleCommonError(cRes)) return;
+          if (!rRes.body?.ok) { renderBroken(rRes.body?.message); return; }
+          state.room = rRes.body.room;
+          useKeptRoom();
+          state.items = iRes.body?.items ?? [];
+          if (cRes.body?.ok) state.coins = { balance: cRes.body.balance, earnedToday: cRes.body.earnedToday, mostPerDay: cRes.body.mostPerDay };
+          street.ask("POST", "/notices/read", { key: "room:" + street.me.id }).catch(() => {});
+          showRoomScreen(false);
+        } catch {
+          if (!state.alive || state.gen !== myGen) return;
+          renderBroken("No signal right now.");
+        }
+      }
+
+      async function loadRoom(ownerId) {
+        if (state.saveTimer) saveRoomNow(); // my changes first, before looking at another room
+        const myGen = ++state.gen;
+        state.statusMsg = "";
+        state.viewingOwnerId = ownerId;
+        state.selectedThingIdx = null;
+        state.selectedPosterId = null;
+        state.placingItemId = null;
+        try {
+          const rRes = await street.ask("GET", "/rooms/" + encodeURIComponent(ownerId));
+          if (!state.alive || state.gen !== myGen) return;
+          if (handleCommonError(rRes)) return;
+          if (!rRes.body?.ok) { renderBroken(rRes.body?.message); return; }
+          state.room = rRes.body.room;
+          if (ownerId === street.me.id) {
+            useKeptRoom();
+            street.ask("POST", "/notices/read", { key: "room:" + street.me.id }).catch(() => {});
+          }
+          showRoomScreen(state.screen === "decorate" && isMine());
+        } catch {
+          if (!state.alive || state.gen !== myGen) return;
+          renderBroken("No signal right now.");
+        }
+      }
+
+      function renderBroken(msg) {
+        root.replaceChildren(style);
+        const d = document.createElement("div");
+        d.style.cssText = "margin:auto;padding:24px;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center;";
+        const t = document.createElement("div");
+        t.textContent = "📡 " + (msg || "Couldn't open the room.");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = "🔄 Try again";
+        b.onclick = () => (state.items.length ? loadRoom(state.viewingOwnerId) : loadInitial());
+        d.append(t, b);
+        root.appendChild(d);
+      }
+
+      // ---- ROOM & DECORATE SCREEN ----
+      function showRoomScreen(decorateMode) {
+        const wasDecorating = state.screen === "decorate";
+        const scrolls = [...root.querySelectorAll(".rm-dock, .rm-dock .rm-row")].map((x) => [x.scrollLeft, x.scrollTop]);
+        state.screen = decorateMode ? "decorate" : "room";
+        // Only once going in. This also draws again after every tap.
+        if (decorateMode && !wasDecorating) {
+          street.deeper(() => {
+            if (!state.alive) return;
+            state.statusMsg = "";
+            state.placingItemId = state.selectedThingIdx = state.selectedPosterId = null;
+            if (state.saveTimer) saveRoomNow();
+            showRoomScreen(false);
+          });
+        }
+        const owner = personById(state.viewingOwnerId);
+        const pal = palette(state.room?.color);
+        root.style.setProperty("--rm-wall", pal.wall);
+        root.style.setProperty("--rm-neon", pal.neon);
+        street.title(isMine() ? (decorateMode ? "Decorate" : "My Room") : owner.displayName + "'s Room");
+
+        root.replaceChildren(style);
+
+        // Header
+        const head = document.createElement("div");
+        head.className = "rm-head";
+        const who = document.createElement("span");
+        who.textContent = street.face(owner.avatar) + " " + (isMine() ? "My Room" : owner.displayName + "'s House");
+        const st = document.createElement("span");
+        st.className = "rm-status";
+        st.id = "rm-status-text";
+        st.textContent = state.statusMsg || (isMine() ? "🪙 " + state.coins.balance : "Visiting");
+        head.append(who, st);
+        root.appendChild(head);
+
+        // Stage
+        const stageWrap = document.createElement("div");
+        stageWrap.className = "rm-stage-wrap";
+        const stage = document.createElement("div");
+        stage.className = "rm-stage";
+        stage.id = "rm-stage";
+        stage.innerHTML = wallFor(state.room?.wallpaper || "wall-sky", state.room?.color || "sky") + "<div class='rm-floor'></div>";
+
+        stage.onclick = (e) => {
+          if (e.target !== stage && !e.target.classList.contains("rm-floor")) return;
+          if (state.screen !== "decorate" || !isMine()) return;
+          const rect = stage.getBoundingClientRect();
+          const rx = (e.clientX - rect.left) / rect.width;
+          const ry = (e.clientY - rect.top) / rect.height;
+
+          if (state.placingItemId) {
+            if ((state.room.things?.length || 0) >= MAX_THINGS) {
+              state.statusMsg = "Room is full (60 things max)!";
+              updateStatusBar();
+              return;
+            }
+            const nextOrder = state.room.things.reduce((m, t) => Math.max(m, t.order || 0), 0) + 1;
+            const x = clamp(rx, 0.08, 0.92);
+            const y = clamp(ry, 0.1, 0.9);
+            state.room.things.push({ itemId: state.placingItemId, x, y, size: 1, order: nextOrder });
+            state.selectedThingIdx = state.room.things.length - 1;
+            state.placingItemId = null;
+            scheduleRoomSave();
+            showRoomScreen(true);
+            return;
+          }
+          if (state.selectedThingIdx !== null) {
+            const t = state.room.things[state.selectedThingIdx];
+            t.x = clamp(rx, 0.08, 0.92);
+            t.y = clamp(ry, 0.1, 0.9);
+            scheduleRoomSave();
+            showRoomScreen(true);
+            return;
+          }
+          if (state.selectedPosterId) {
+            const p = state.room.posters.find((x) => x.id === state.selectedPosterId);
+            if (p) {
+              p.x = clamp(rx, 0.12, 0.88);
+              p.y = clamp(ry, 0.14, 0.78);
+              street.ask("PATCH", "/rooms/me/posters/" + encodeURIComponent(p.id), { x: p.x, y: p.y }).catch(() => {});
+              showRoomScreen(true);
+            }
+          }
+        };
+
+        // Render posters
+        (state.room?.posters || []).forEach((p) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "rm-item" + (state.selectedPosterId === p.id ? " sel" : "");
+          btn.style.left = (clamp(p.x, 0.1, 0.9) * 100) + "%";
+          btn.style.top = (clamp(p.y, 0.1, 0.8) * 100) + "%";
+          btn.style.zIndex = "5";
+          const img = document.createElement("img");
+          img.className = "rm-poster-img";
+          const sz = clamp(p.size || 1, 0.6, 1.8);
+          img.style.width = Math.round(74 * sz) + "px";
+          img.style.height = Math.round(74 * sz) + "px";
+          img.src = street.link("/rooms/" + encodeURIComponent(state.viewingOwnerId) + "/posters/" + encodeURIComponent(p.id) + "/picture");
+          img.alt = "Poster";
+          btn.appendChild(img);
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            if (state.screen === "decorate" && isMine()) {
+              state.selectedPosterId = p.id;
+              state.selectedThingIdx = null;
+              state.placingItemId = null;
+              showRoomScreen(true);
+            }
+          };
+          stage.appendChild(btn);
+        });
+
+        // Render things ordered by order
+        const sortedThings = (state.room?.things || []).map((t, idx) => ({ t, idx })).sort((a, b) => (a.t.order || 0) - (b.t.order || 0));
+        sortedThings.forEach(({ t, idx }, drawIdx) => {
+          const item = itemById(t.itemId);
+          const maxSz = item.art === "dec-lights" ? 2.6 : 2.0;
+          const clampedSz = clamp(t.size || 1, 0.5, maxSz);
+          const art = thingSvg(item, clampedSz);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "rm-item" + (state.selectedThingIdx === idx ? " sel" : "");
+          // Keep even saved out-of-bounds items inside visible edges
+          btn.style.left = (clamp(t.x, 0.08, 0.92) * 100) + "%";
+          btn.style.top = (clamp(t.y, 0.1, 0.9) * 100) + "%";
+          btn.style.zIndex = String(10 + drawIdx);
+          btn.innerHTML = art.html;
+          btn.setAttribute("aria-label", item.name);
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            if (state.screen === "decorate" && isMine()) {
+              state.selectedThingIdx = idx;
+              state.selectedPosterId = null;
+              state.placingItemId = null;
+              showRoomScreen(true);
+            }
+          };
+          stage.appendChild(btn);
+        });
+
+        stageWrap.appendChild(stage);
+        root.appendChild(stageWrap);
+
+        // Notes strip (compact so lots of notes never cover the room!)
+        if (!decorateMode) {
+          const notes = state.room?.notes || [];
+          if (notes.length) {
+            const strip = document.createElement("div");
+            strip.className = "rm-notes-strip";
+            notes.forEach((n) => {
+              const a = personById(n.authorId);
+              const row = document.createElement("div");
+              row.className = "rm-note-item";
+              const txt = document.createElement("span");
+              txt.style.cssText = "min-width:0;overflow-wrap:anywhere;";
+              txt.textContent = street.face(a.avatar) + " " + a.displayName + ": " + n.text;
+              row.appendChild(txt);
+              if (isMine() || n.authorId === street.me.id || street.me.role === "admin") {
+                const del = document.createElement("button");
+                del.type = "button";
+                del.textContent = "🗑️";
+                del.setAttribute("aria-label", "Remove note");
+                del.onclick = () => {
+                  openModal("Remove this note?", "Take it off the room wall?", "🗑️ Remove", async () => {
+                    const res = await street.ask("DELETE", "/rooms/" + encodeURIComponent(state.viewingOwnerId) + "/notes/" + encodeURIComponent(n.id)).catch(() => null);
+                    if (res?.body?.ok || res?.body?.code === "NOT_FOUND") {
+                      state.room.notes = state.room.notes.filter((x) => x.id !== n.id);
+                      showRoomScreen(false);
+                    }
+                  });
+                };
+                row.appendChild(del);
+              }
+              strip.appendChild(row);
+            });
+            root.appendChild(strip);
+          }
+        }
+
+        // Bottom controls
+        if (!decorateMode) {
+          if (isMine()) {
+            const acts = document.createElement("div");
+            acts.className = "rm-actions three";
+            const bDec = mkBtn("🛋️ Decorate", () => showRoomScreen(true));
+            const bShop = mkBtn("🛍️ Shop", () => showShop());
+            const bVisit = mkBtn("🏘️ Visit", () => showVisit());
+            const bMe = mkBtn("😎 Me", () => showMyPicture());
+            acts.append(bDec, bShop, bVisit);
+            if (street.features.drawings) {
+              acts.append(mkBtn("📒 Stickers", () => showStickers()));
+            }
+            acts.append(bMe);
+            root.appendChild(acts);
+          } else {
+            const acts = document.createElement("div");
+            acts.className = "rm-actions";
+            acts.append(
+              mkBtn("📝 Leave note", () => openLeaveNote()),
+              mkBtn("🏠 My Room", () => street.back())
+            );
+            root.appendChild(acts);
+          }
+        } else {
+          const dock = document.createElement("div");
+          dock.className = "rm-dock";
+
+          if (state.selectedThingIdx !== null) {
+            const t = state.room.things[state.selectedThingIdx];
+            const item = itemById(t.itemId);
+            const info = document.createElement("div");
+            info.style.cssText = "font-size:14px;color:#fef08a;font-weight:700;";
+            info.textContent = "Selected: " + item.name + " (tap room to move)";
+            const ctrl = document.createElement("div");
+            ctrl.className = "rm-row";
+            ctrl.append(
+              mkChip("➖ Smaller", false, () => { t.size = clamp((t.size || 1) - 0.2, 0.5, 2.6); scheduleRoomSave(); showRoomScreen(true); }),
+              mkChip("➕ Bigger", false, () => { t.size = clamp((t.size || 1) + 0.2, 0.5, item.art === "dec-lights" ? 2.6 : 2.0); scheduleRoomSave(); showRoomScreen(true); }),
+              mkChip("⬆️ Front", false, () => { t.order = state.room.things.reduce((m, x) => Math.max(m, x.order || 0), 0) + 1; scheduleRoomSave(); showRoomScreen(true); }),
+              mkChip("📦 Put away", false, () => { state.room.things.splice(state.selectedThingIdx, 1); state.selectedThingIdx = null; scheduleRoomSave(); showRoomScreen(true); }),
+              mkChip("Done", false, () => { state.selectedThingIdx = null; showRoomScreen(true); })
+            );
+            dock.append(info, ctrl);
+          } else if (state.selectedPosterId) {
+            const p = state.room.posters.find((x) => x.id === state.selectedPosterId);
+            const ctrl = document.createElement("div");
+            ctrl.className = "rm-row";
+            ctrl.append(
+              mkChip("➖ Smaller", false, () => { if (!p) return; p.size = clamp((p.size || 1) - 0.2, 0.6, 1.8); street.ask("PATCH", "/rooms/me/posters/" + encodeURIComponent(p.id), { size: p.size }).catch(() => {}); showRoomScreen(true); }),
+              mkChip("➕ Bigger", false, () => { if (!p) return; p.size = clamp((p.size || 1) + 0.2, 0.6, 1.8); street.ask("PATCH", "/rooms/me/posters/" + encodeURIComponent(p.id), { size: p.size }).catch(() => {}); showRoomScreen(true); }),
+              mkChip("🗑️ Remove", false, () => {
+                openModal("Take poster down?", "Remove this poster from your wall?", "🗑️ Remove", async () => {
+                  const res = await street.ask("DELETE", "/rooms/me/posters/" + encodeURIComponent(p.id)).catch(() => null);
+                  if (res?.body?.ok || res?.body?.code === "NOT_FOUND") {
+                    state.room.posters = state.room.posters.filter((x) => x.id !== p.id);
+                    state.selectedPosterId = null;
+                    showRoomScreen(true);
+                  }
+                });
+              }),
+              mkChip("Done", false, () => { state.selectedPosterId = null; showRoomScreen(true); })
+            );
+            dock.appendChild(ctrl);
+          }
+
+          // Room color picker (9 colors: sky + 8 people colors)
+          const cRow = document.createElement("div");
+          cRow.className = "rm-row";
+          const cLbl = document.createElement("span");
+          cLbl.textContent = "🎨";
+          cRow.appendChild(cLbl);
+          Object.keys(ROOM_COLORS).forEach((cn) => {
+            const sw = document.createElement("button");
+            sw.type = "button";
+            sw.className = "rm-swatch" + (state.room.color === cn ? " sel" : "");
+            sw.style.background = ROOM_COLORS[cn].wall;
+            sw.setAttribute("aria-label", "Room color " + cn);
+            sw.onclick = () => { state.room.color = cn; scheduleRoomSave(); showRoomScreen(true); };
+            cRow.appendChild(sw);
+          });
+
+          // Owned wallpapers
+          const wRow = document.createElement("div");
+          wRow.className = "rm-row";
+          state.items.filter((i) => i.kind === "wallpaper" && i.isOwned).forEach((w) => {
+            wRow.appendChild(mkChip("🖼️ " + w.name, state.room.wallpaper === w.id, () => { state.room.wallpaper = w.id; scheduleRoomSave(); showRoomScreen(true); }));
+          });
+
+          // Owned things to place
+          const tRow = document.createElement("div");
+          tRow.className = "rm-row";
+          state.items.filter((i) => i.kind === "decoration" && i.isOwned).forEach((d) => {
+            tRow.appendChild(mkChip("➕ " + d.name, state.placingItemId === d.id, () => {
+              if ((state.room.things?.length || 0) >= MAX_THINGS) {
+                state.statusMsg = "Room is full (60 things max)!";
+                updateStatusBar();
+                return;
+              }
+              state.placingItemId = state.placingItemId === d.id ? null : d.id;
+              state.selectedThingIdx = null;
+              state.selectedPosterId = null;
+              state.statusMsg = state.placingItemId ? ("Tap room to place " + d.name) : "";
+              updateStatusBar();
+              showRoomScreen(true);
+            }));
+          });
+
+          // Hang poster button
+          const pRow = document.createElement("div");
+          pRow.className = "rm-row";
+          pRow.appendChild(mkChip("🖼️ Hang poster (" + (state.room.posters?.length || 0) + "/" + MAX_POSTERS + ")", false, () => openHangPoster()));
+
+          dock.append(cRow, wRow, tRow, pRow);
+          root.appendChild(dock);
+          const rows = [...root.querySelectorAll(".rm-dock, .rm-dock .rm-row")];
+          // Count from the end: the "Selected" rows on top come and go.
+          scrolls.reverse();
+          rows.reverse().forEach((x, i) => { if (scrolls[i] && x !== dock) x.scrollLeft = scrolls[i][0]; });
+        }
+      }
+
+      // ---- HANG POSTER ----
+      function openHangPoster() {
+        if ((state.room.posters?.length || 0) >= MAX_POSTERS) {
+          state.statusMsg = "You already have 12 posters!";
+          updateStatusBar();
+          return;
+        }
+        const bd = document.createElement("div");
+        bd.className = "rm-modal-bd";
+        bd.onclick = (e) => { if (e.target === bd) bd.remove(); };
+        const sh = document.createElement("div");
+        sh.className = "rm-modal";
+        const t = document.createElement("div");
+        t.style.cssText = "font-size:18px;font-weight:800;color:#fef08a;";
+        t.textContent = "🖼️ Hang a poster";
+
+        const fi = document.createElement("input");
+        fi.type = "file";
+        fi.accept = "image/*";
+        fi.hidden = true;
+        fi.onchange = async () => {
+          const f = fi.files?.[0];
+          if (!f) return;
+          bd.remove();
+          try {
+            const bm = await createImageBitmap(f);
+            const sc = Math.min(1, 1600 / Math.max(bm.width, bm.height));
+            const cv = document.createElement("canvas");
+            cv.width = Math.max(1, Math.round(bm.width * sc));
+            cv.height = Math.max(1, Math.round(bm.height * sc));
+            cv.getContext("2d").drawImage(bm, 0, 0, cv.width, cv.height);
+            bm.close?.();
+            const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.85));
+            const id = street.newId();
+            const res = await street.send("POST", "/rooms/me/posters?id=" + encodeURIComponent(id) + "&x=0.5&y=0.35&size=1", blob);
+            if (res.body?.ok && res.body.poster) {
+              state.room.posters.push(res.body.poster);
+              showRoomScreen(true);
+            } else if (!handleCommonError(res)) {
+              state.statusMsg = res.body?.message || "Couldn't hang that photo.";
+              updateStatusBar();
+            }
+          } catch { state.statusMsg = "Couldn't hang that photo."; updateStatusBar(); }
+        };
+
+        const row = document.createElement("div");
+        row.className = "rm-modal-row";
+        row.appendChild(mkBtn("📷 Photo", () => fi.click()));
+        if (street.features.drawings) {
+          row.appendChild(mkBtn("🎨 My drawing", async () => {
+            const r = await street.ask("GET", "/drawings").catch(() => null);
+            const list = r?.body?.drawings ?? [];
+            sh.innerHTML = "";
+            sh.appendChild(t);
+            const warn = document.createElement("div");
+            warn.style.cssText = "font-size:14px;color:#fef08a;";
+            warn.textContent = list.length ? "Hanging a drawing shares it with the whole family." : "You don't have any drawings yet.";
+            sh.appendChild(warn);
+            const grid = document.createElement("div");
+            grid.className = "rm-grid";
+            list.forEach((d) => {
+              const card = document.createElement("button");
+              card.type = "button";
+              card.className = "rm-card";
+              { const im = document.createElement("img"); im.src = street.link("/drawings/" + encodeURIComponent(d.id) + "/picture"); im.style.cssText = "width:100%;height:80px;object-fit:contain;background:#fff;border-radius:8px;"; const sp = document.createElement("span"); sp.textContent = d.title; card.replaceChildren(im, sp); }
+              card.onclick = async () => {
+                bd.remove();
+                const res = await street.ask("POST", "/rooms/me/posters", { id: street.newId(), drawingId: d.id, x: 0.5, y: 0.35, size: 1 }).catch(() => null);
+                if (res?.body?.ok && res.body.poster) {
+                  state.room.posters.push(res.body.poster);
+                  showRoomScreen(true);
+                } else {
+                  state.statusMsg = res?.body?.message || "No signal — couldn't hang it.";
+                  updateStatusBar();
+                }
+              };
+              grid.appendChild(card);
+            });
+            sh.appendChild(grid);
+            sh.appendChild(mkBtn("Cancel", () => bd.remove()));
+          }));
+        }
+        sh.append(t, fi, row, mkBtn("Cancel", () => bd.remove()));
+        bd.appendChild(sh);
+        root.appendChild(bd);
+      }
+
+      // ---- VISIT ----
+      function showVisit() {
+        state.screen = "visit";
+        street.deeper(() => {
+          if (!state.alive) return;
+          state.gen++;
+          if (isMine()) showRoomScreen(false);
+          else loadRoom(street.me.id);
+        });
+        street.title("Visit");
+        root.replaceChildren(style);
+        const body = document.createElement("div");
+        body.className = "rm-body";
+        const grid = document.createElement("div");
+        grid.className = "rm-grid";
+        street.people.filter((p) => p.id !== street.me.id && p.isActive !== false).forEach((p) => {
+          const pal = palette(p.color);
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "rm-card";
+          card.style.borderColor = pal.neon;
+          card.style.background = pal.roof;
+          card.innerHTML = `<div style="font-size:34px;">${street.face(p.avatar)}</div><b>${escapeText(p.displayName)}</b>`;
+          card.onclick = () => loadRoom(p.id);
+          grid.appendChild(card);
+        });
+        body.appendChild(grid);
+        root.appendChild(body);
+      }
+
+      function openLeaveNote() {
+        const bd = document.createElement("div");
+        bd.className = "rm-modal-bd";
+        bd.onclick = (e) => { if (e.target === bd) bd.remove(); };
+        const sh = document.createElement("div");
+        sh.className = "rm-modal";
+        const t = document.createElement("div");
+        t.style.cssText = "font-size:18px;font-weight:800;color:#fef08a;";
+        t.textContent = "📝 Leave a sticky note";
+        const inp = document.createElement("textarea");
+        inp.className = "rm-input";
+        inp.rows = 3;
+        inp.maxLength = MAX_NOTE_CHARS;
+        inp.placeholder = "Write something nice…";
+        const err = document.createElement("div");
+        err.style.color = "#fca5a5";
+        const row = document.createElement("div");
+        row.className = "rm-modal-row";
+        const send = mkBtn("📌 Stick it!", async () => {
+          const text = inp.value.trim();
+          if (!text) { err.textContent = "Write a word first."; return; }
+          send.disabled = true;
+          try {
+            const res = await street.ask("POST", "/rooms/" + encodeURIComponent(state.viewingOwnerId) + "/notes", { id: street.newId(), text });
+            if (res.body?.ok && res.body.note) {
+              state.room.notes.unshift(res.body.note);
+              bd.remove();
+              showRoomScreen(false);
+            } else {
+              err.textContent = res.body?.message || "Couldn't leave note.";
+              send.disabled = false;
+            }
+          } catch { err.textContent = "No signal — try again."; send.disabled = false; }
+        });
+        send.className = "go-btn";
+        row.append(send, mkBtn("Cancel", () => bd.remove()));
+        sh.append(t, inp, err, row);
+        bd.appendChild(sh);
+        root.appendChild(bd);
+      }
+
+      // ---- SHOP ----
+      async function showShop() {
+        state.screen = "shop";
+        street.deeper(() => { if (state.alive) showRoomScreen(false); });
+        street.title("Shop");
+        root.replaceChildren(style);
+        const head = document.createElement("div");
+        head.className = "rm-head";
+        head.innerHTML = `<span style="font-weight:800;color:#facc15;">🛍️ Room Shop</span><span id="rm-coin-bal">🪙 ${state.coins.balance}</span>`;
+        const body = document.createElement("div");
+        body.className = "rm-body";
+        body.id = "rm-shop-body";
+        root.append(head, body);
+
+        try {
+          const [iRes, cRes] = await Promise.all([street.ask("GET", "/coins/items"), street.ask("GET", "/coins/me")]);
+          if (!state.alive || state.screen !== "shop") return;
+          if (handleCommonError(iRes) || handleCommonError(cRes)) return;
+          state.items = iRes.body?.items ?? state.items;
+          if (cRes.body?.ok) state.coins = { balance: cRes.body.balance, earnedToday: cRes.body.earnedToday, mostPerDay: cRes.body.mostPerDay };
+          renderShop();
+        } catch {
+          body.textContent = "No signal — couldn't load the shop.";
+        }
+      }
+
+      function renderShop() {
+        const bal = root.querySelector("#rm-coin-bal");
+        if (bal) bal.textContent = "🪙 " + state.coins.balance;
+        const body = root.querySelector("#rm-shop-body");
+        if (!body) return;
+        body.innerHTML = "";
+        const grid = document.createElement("div");
+        grid.className = "rm-grid";
+        state.items.filter((i) => i.isForSale).forEach((item) => {
+          const card = document.createElement("div");
+          card.className = "rm-card";
+          const preview = document.createElement("div");
+          preview.style.cssText = "height:68px;display:flex;align-items:center;justify-content:center;";
+          preview.innerHTML = item.kind === "wallpaper"
+            ? `<div style="position:relative;width:92px;height:62px;border-radius:8px;overflow:hidden;border:2px solid #fff;">${wallFor(item.id, state.room?.color || "sky")}</div>`
+            : thingSvg(item, 0.72).html;
+          const nm = document.createElement("div");
+          nm.style.cssText = "font-weight:700;font-size:15px;";
+          nm.textContent = item.name;
+          const act = document.createElement("button");
+          act.type = "button";
+          if (item.isOwned) {
+            act.textContent = "✓ Owned";
+            act.disabled = true;
+          } else if (state.coins.balance < item.price) {
+            const need = item.price - state.coins.balance;
+            act.textContent = "🪙 " + item.price + " (need " + need + ")";
+            act.style.fontSize = "13px";
+            act.onclick = () => openInfo("Need " + need + " more coins", "Play games to earn coins!");
+          } else {
+            act.className = "go-btn";
+            act.textContent = "🪙 Buy " + item.price;
+            act.onclick = () => {
+              openModal("Buy " + item.name + "?", "Spend " + item.price + " coins? You have " + state.coins.balance + ".", "🪙 Buy it", async () => {
+                if (state.buyingId === item.id) return;
+                state.buyingId = item.id;
+                try {
+                  const res = await street.ask("POST", "/coins/items/" + encodeURIComponent(item.id) + "/buy");
+                  if (!state.alive) return;
+                  if (handleCommonError(res)) return;
+                  if (res.body?.ok || res.body?.code === "ALREADY_OWNED") {
+                    item.isOwned = true;
+                    if (typeof res.body.balance === "number") state.coins.balance = res.body.balance;
+                    state.statusMsg = "Bought " + item.name + "! Ready to place.";
+                    renderShop();
+                  } else if (res.body?.code === "NOT_ENOUGH_COINS") {
+                    openInfo("Not enough coins", "Play games to earn coins!");
+                    showShop();
+                  } else {
+                    openInfo("Shop updated", res.body?.message || "Couldn't buy right now.");
+                    showShop();
+                  }
+                } catch { openInfo("No signal", "Try again when you have signal."); }
+                finally { state.buyingId = null; }
+              });
+            };
+          }
+          card.append(preview, nm, act);
+          grid.appendChild(card);
+        });
+        body.appendChild(grid);
+      }
+
+      // ---- MY PICTURE (8 people colors only — never sky!) ----
+      function showMyPicture() {
+        state.screen = "me";
+        street.deeper(() => { if (state.alive) showRoomScreen(false); });
+        street.title("My Picture");
+        root.replaceChildren(style);
+        const body = document.createElement("div");
+        body.className = "rm-body";
+
+        let pickAvatar = street.me.avatar;
+        let pickColor = street.me.color;
+
+        const aTitle = document.createElement("div");
+        aTitle.textContent = "Pick your picture";
+        aTitle.style.fontWeight = "800";
+        const aRow = document.createElement("div");
+        aRow.style.cssText = "display:grid;grid-template-columns:repeat(4,1fr);gap:8px;";
+        AVATAR_NAMES.forEach((av) => {
+          const b = mkBtn(street.face(av), () => {
+            pickAvatar = av;
+            aRow.querySelectorAll("button").forEach((x, i) => x.style.borderColor = AVATAR_NAMES[i] === pickAvatar ? "#facc15" : "rgba(255,255,255,.2)");
+          });
+          b.style.fontSize = "26px";
+          if (av === pickAvatar) b.style.borderColor = "#facc15";
+          aRow.appendChild(b);
+        });
+
+        const cTitle = document.createElement("div");
+        cTitle.textContent = "Pick your color";
+        cTitle.style.fontWeight = "800";
+        const cRow = document.createElement("div");
+        cRow.className = "rm-row";
+        PERSON_COLOR_NAMES.forEach((cn) => {
+          const sw = document.createElement("button");
+          sw.type = "button";
+          sw.className = "rm-swatch" + (pickColor === cn ? " sel" : "");
+          sw.style.background = ROOM_COLORS[cn].wall;
+          sw.onclick = () => {
+            pickColor = cn;
+            cRow.querySelectorAll("button").forEach((x, i) => x.classList.toggle("sel", PERSON_COLOR_NAMES[i] === pickColor));
+          };
+          cRow.appendChild(sw);
+        });
+
+        const save = mkBtn("✓ Save", async () => {
+          save.disabled = true;
+          try {
+            const res = await street.ask("PATCH", "/accounts/me", { avatar: pickAvatar, color: pickColor });
+            if (res.body?.ok && res.body.account) {
+              street.meChanged(res.body.account);
+              street.back();
+            } else { save.disabled = false; save.textContent = res.body?.message || "Try again"; }
+          } catch { save.disabled = false; save.textContent = "No signal — try again"; }
+        });
+        save.className = "go-btn";
+        body.append(aTitle, aRow, cTitle, cRow, save);
+        root.appendChild(body);
+      }
+
+      // ---- STICKER BOOK (Part 10) ----
+      async function showStickers() {
+        if (!street.features.drawings) return;
+        state.screen = "stickers";
+        street.deeper(() => { if (state.alive) showRoomScreen(false); });
+        street.title("Sticker Book");
+        root.replaceChildren(style);
+        try {
+          const res = await street.ask("GET", "/drawings/pages");
+          if (!state.alive) return;
+          if (handleCommonError(res)) return;
+          state.pages = res.body?.pages ?? [];
+          for (const [id, page] of Object.entries(keptPages())) {
+            const have = state.pages.find((p) => p.id === id);
+            if (have) Object.assign(have, page);
+            else state.pages.push({ id, accountId: street.me.id, ...page });
+          }
+          if (Object.keys(keptPages()).length) saveStickerPages();
+          if (!state.pages.length) {
+            state.pages = [{ id: street.newId(), accountId: street.me.id, title: "Page 1", stickers: [] }];
+          }
+          if (!state.activePageId || !state.pages.some((p) => p.id === state.activePageId)) {
+            state.activePageId = state.pages[0].id;
+          }
+          renderStickerScreen();
+        } catch {
+          { const er = document.createElement("div"); er.style.cssText = "margin:auto;padding:24px;"; er.textContent = "No signal — couldn't load stickers."; root.appendChild(er); }
+        }
+      }
+
+      function activePage() { return state.pages.find((p) => p.id === state.activePageId) ?? state.pages[0]; }
+      function stickerEmoji(name) { return STICKERS.find((s) => s.id === name)?.emoji ?? "⭐"; }
+
+      // Every page waiting to be saved stays on the phone until the server has it.
+      const UNSAVED_PAGES = "rooms:unsavedPages";
+      function keptPages() { return street.kept(UNSAVED_PAGES) ?? {}; }
+      function forgetKeptPage(id) {
+        const all = keptPages();
+        delete all[id];
+        street.keep(UNSAVED_PAGES, Object.keys(all).length ? all : null);
+      }
+
+      function scheduleStickerSave() {
+        const pg = activePage();
+        if (!pg) return;
+        const all = keptPages();
+        all[pg.id] = { title: (pg.title || "Page 1").slice(0, 80), stickers: pg.stickers };
+        street.keep(UNSAVED_PAGES, all);
+        clearTimeout(state.stickerSaveTimer);
+        state.stickerSaveTimer = setTimeout(saveStickerPages, 700);
+      }
+
+      async function saveStickerPages() {
+        clearTimeout(state.stickerSaveTimer);
+        state.stickerSaveTimer = null;
+        for (const [id, page] of Object.entries(keptPages())) {
+          const sent = JSON.stringify(page);
+          try {
+            const res = await street.ask("PUT", "/drawings/pages/" + encodeURIComponent(id), page);
+            if ((res.body?.ok || res.status === 400) && JSON.stringify(keptPages()[id]) === sent) forgetKeptPage(id);
+          } catch {
+            if (state.alive && !state.stickerSaveTimer) state.stickerSaveTimer = setTimeout(saveStickerPages, 8000);
+            return;
+          }
+        }
+      }
+
+      function renderStickerScreen() {
+        const pg = activePage();
+        const trayWas = root.querySelector(".rm-dock .rm-row:last-child")?.scrollLeft ?? 0;
+        root.replaceChildren(style);
+
+        const head = document.createElement("div");
+        head.className = "rm-head";
+        const pSel = document.createElement("span");
+        pSel.style.cssText = "min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;";
+        pSel.textContent = "📒 " + pg.title + " (" + pg.stickers.length + "/" + MAX_STICKERS + ")";
+        const newPg = mkChip("➕ Page", false, () => {
+          const next = { id: street.newId(), accountId: street.me.id, title: "Page " + (state.pages.length + 1), stickers: [] };
+          state.pages.push(next);
+          state.activePageId = next.id;
+          state.selectedStickerIdx = null;
+          scheduleStickerSave();
+          renderStickerScreen();
+        });
+        head.append(pSel, newPg);
+        root.appendChild(head);
+
+        const pgBar = document.createElement("div");
+        pgBar.className = "rm-row";
+        pgBar.style.cssText = "padding:6px 10px 0;flex-shrink:0;";
+        state.pages.forEach((p) => {
+          pgBar.appendChild(mkChip(p.title, p.id === pg.id, () => {
+            state.activePageId = p.id;
+            state.selectedStickerIdx = null;
+            state.placingStickerId = null;
+            renderStickerScreen();
+          }));
+        });
+        pgBar.appendChild(mkChip("✏️ Rename", false, () => {
+          const bd = document.createElement("div");
+          bd.className = "rm-modal-bd";
+          bd.onclick = (e) => { if (e.target === bd) bd.remove(); };
+          const sh = document.createElement("div");
+          sh.className = "rm-modal";
+          const t = document.createElement("div");
+          t.style.cssText = "font-size:18px;font-weight:800;color:#fef08a;";
+          t.textContent = "Rename sticker page";
+          const inp = document.createElement("input");
+          inp.className = "rm-input";
+          inp.maxLength = 80;
+          inp.value = pg.title;
+          const row = document.createElement("div");
+          row.className = "rm-modal-row";
+          const ok = mkBtn("✓ Save", () => {
+            const nt = inp.value.trim().slice(0, 80);
+            if (!nt) return;
+            pg.title = nt;
+            bd.remove();
+            scheduleStickerSave();
+            renderStickerScreen();
+          });
+          ok.className = "go-btn";
+          row.append(ok, mkBtn("Cancel", () => bd.remove()));
+          sh.append(t, inp, row);
+          bd.appendChild(sh);
+          root.appendChild(bd);
+        }));
+        pgBar.appendChild(mkChip("🗑️ Delete", false, () => {
+          openModal("Delete " + pg.title + "?", "This sticker page will be gone for good.", "🗑️ Delete", async () => {
+            clearTimeout(state.stickerSaveTimer);
+            const delId = pg.id;
+            const gone = await street.ask("DELETE", "/drawings/pages/" + encodeURIComponent(delId)).catch(() => null);
+            if (!state.alive) return;
+            if (!gone?.body?.ok && gone?.body?.code !== "NOT_FOUND") {
+              openInfo("Not deleted yet", gone?.body?.message || "No signal. Try again in a bit.");
+              return;
+            }
+            forgetKeptPage(delId);
+            state.pages = state.pages.filter((x) => x.id !== delId);
+            if (!state.pages.length) {
+              state.pages = [{ id: street.newId(), accountId: street.me.id, title: "Page 1", stickers: [] }];
+            }
+            state.activePageId = state.pages[0].id;
+            state.selectedStickerIdx = null;
+            renderStickerScreen();
+          });
+        }));
+        root.appendChild(pgBar);
+
+        const pageEl = document.createElement("div");
+        pageEl.className = "stk-page";
+        pageEl.onclick = (e) => {
+          if (e.target !== pageEl) return;
+          const rect = pageEl.getBoundingClientRect();
+          const x = clamp((e.clientX - rect.left) / rect.width, 0.1, 0.9);
+          const y = clamp((e.clientY - rect.top) / rect.height, 0.1, 0.9);
+          if (state.placingStickerId) {
+            if (pg.stickers.length >= MAX_STICKERS) { openInfo("Page is full", "100 stickers max on one page!"); return; }
+            pg.stickers.push({ sticker: state.placingStickerId, x, y, size: 1, rotation: 0 });
+            state.selectedStickerIdx = pg.stickers.length - 1;
+            state.placingStickerId = null;
+            scheduleStickerSave();
+            renderStickerScreen();
+          } else if (state.selectedStickerIdx !== null) {
+            pg.stickers[state.selectedStickerIdx].x = x;
+            pg.stickers[state.selectedStickerIdx].y = y;
+            scheduleStickerSave();
+            renderStickerScreen();
+          }
+        };
+
+        pg.stickers.forEach((s, idx) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "stk-item" + (state.selectedStickerIdx === idx ? " sel" : "");
+          b.style.left = (clamp(s.x, 0.1, 0.9) * 100) + "%";
+          b.style.top = (clamp(s.y, 0.1, 0.9) * 100) + "%";
+          b.style.setProperty("--rot", (s.rotation || 0) + "deg");
+          b.style.setProperty("--sz", Math.round(40 * clamp(s.size || 1, 0.6, 2.2)) + "px");
+          b.textContent = stickerEmoji(s.sticker);
+          b.onclick = (e) => { e.stopPropagation(); state.selectedStickerIdx = idx; state.placingStickerId = null; renderStickerScreen(); };
+          pageEl.appendChild(b);
+        });
+        root.appendChild(pageEl);
+
+        const dock = document.createElement("div");
+        dock.className = "rm-dock";
+        if (state.selectedStickerIdx !== null && pg.stickers[state.selectedStickerIdx]) {
+          const s = pg.stickers[state.selectedStickerIdx];
+          const ctrl = document.createElement("div");
+          ctrl.className = "rm-row";
+          ctrl.append(
+            mkChip("↺", false, () => { s.rotation = (s.rotation || 0) - 15; scheduleStickerSave(); renderStickerScreen(); }),
+            mkChip("↻", false, () => { s.rotation = (s.rotation || 0) + 15; scheduleStickerSave(); renderStickerScreen(); }),
+            mkChip("➖", false, () => { s.size = clamp((s.size || 1) - 0.2, 0.6, 2.2); scheduleStickerSave(); renderStickerScreen(); }),
+            mkChip("➕", false, () => { s.size = clamp((s.size || 1) + 0.2, 0.6, 2.2); scheduleStickerSave(); renderStickerScreen(); }),
+            mkChip("🗑️ Peel", false, () => { pg.stickers.splice(state.selectedStickerIdx, 1); state.selectedStickerIdx = null; scheduleStickerSave(); renderStickerScreen(); })
+          );
+          dock.appendChild(ctrl);
+        }
+
+        const tray = document.createElement("div");
+        tray.className = "rm-row";
+        STICKERS.forEach((st) => {
+          const b = mkChip(st.emoji, state.placingStickerId === st.id, () => {
+            if (pg.stickers.length >= MAX_STICKERS) { openInfo("Page is full", "100 stickers max on one page!"); return; }
+            state.placingStickerId = state.placingStickerId === st.id ? null : st.id;
+            state.selectedStickerIdx = null;
+            renderStickerScreen();
+          });
+          b.style.fontSize = "24px";
+          tray.appendChild(b);
+        });
+        dock.appendChild(tray);
+        root.appendChild(dock);
+        tray.scrollLeft = trayWas;
+      }
+
+      // ---- SMALL HELPERS ----
+      function mkBtn(label, onClick) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.onclick = onClick;
+        return b;
+      }
+      function mkChip(label, sel, onClick) {
+        const b = mkBtn(label, onClick);
+        b.className = "rm-chip" + (sel ? " sel" : "");
+        return b;
+      }
+      function openModal(title, desc, yesLabel, onYes) {
+        const bd = document.createElement("div");
+        bd.className = "rm-modal-bd";
+        bd.onclick = (e) => { if (e.target === bd) bd.remove(); };
+        const sh = document.createElement("div");
+        sh.className = "rm-modal";
+        const t = document.createElement("div");
+        t.style.cssText = "font-size:18px;font-weight:800;color:#fef08a;";
+        t.textContent = title;
+        const p = document.createElement("div");
+        p.textContent = desc;
+        const row = document.createElement("div");
+        row.className = "rm-modal-row";
+        const y = mkBtn(yesLabel, () => { bd.remove(); onYes(); });
+        y.className = "go-btn";
+        row.append(y, mkBtn("Cancel", () => bd.remove()));
+        sh.append(t, p, row);
+        bd.appendChild(sh);
+        root.appendChild(bd);
+      }
+      function openInfo(title, desc) {
+        const bd = document.createElement("div");
+        bd.className = "rm-modal-bd";
+        bd.onclick = (e) => { if (e.target === bd) bd.remove(); };
+        const sh = document.createElement("div");
+        sh.className = "rm-modal";
+        sh.innerHTML = `<div style="font-size:18px;font-weight:800;color:#fef08a;">${escapeText(title)}</div><div>${escapeText(desc)}</div>`;
+        sh.appendChild(mkBtn("OK", () => bd.remove()));
+        bd.appendChild(sh);
+        root.appendChild(bd);
+      }
+
+      state.flush = () => {
+        if (state.saveTimer) saveRoomNow();
+        if (state.stickerSaveTimer) saveStickerPages();
+      };
+      loadInitial();
+    },
+
+    close() {
+      if (!this._state) return;
+      this._state.flush?.(); // send the last change, it isn't lost by leaving
+      this._state.alive = false;
+      this._state.gen++;
+      clearTimeout(this._state.saveTimer);
+      clearTimeout(this._state.stickerSaveTimer);
+      if (this._state.box) this._state.box.innerHTML = "";
+      this._state = null;
+    },
+  };
+</script>
+</body>
+</html>

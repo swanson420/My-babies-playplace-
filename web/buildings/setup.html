@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>First day</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; padding-bottom:env(safe-area-inset-bottom); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; padding-top:max(10px, env(safe-area-inset-top)); border-bottom:1px solid var(--line); }
+  #place { max-width:520px; margin:0 auto; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back">⬅️ Back</button><b id="title"></b></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    setupDone: false,
+    validSetupCode: "FAMILY-1234",
+    validRecoveryCode: "RECOVER-9999",
+    recoveryUsed: false,
+    answers: {},
+  };
+
+  pretend.answers["POST /accounts/setup"] = (body) => {
+    if (pretend.setupDone) return { status: 409, body: { ok: false, code: "SETUP_DONE", message: "Setup already finished." } };
+    if (String(body?.setupCode || "").trim() !== pretend.validSetupCode) {
+      return { status: 400, body: { ok: false, code: "BAD_SETUP_CODE", message: "That setup code didn't match. Check it and try again." } };
+    }
+    const people = Array.isArray(body?.people) ? body.people : [];
+    for (const p of people) {
+      if (!/^\d{4}$/.test(String(p.pin || ""))) {
+        return { status: 400, body: { ok: false, code: "INVALID_PIN", message: "Every PIN must be 4 digits." } };
+      }
+    }
+    pretend.setupDone = true;
+    return { status: 200, body: { ok: true, accounts: people.map((p, i) => ({ id: "p" + i, role: p.role, displayName: p.displayName, avatar: p.avatar, color: p.color, isActive: true })) } };
+  };
+
+  pretend.answers["POST /accounts/recover"] = (body) => {
+    if (pretend.recoveryUsed) return { status: 400, body: { ok: false, code: "CODE_ALREADY_USED", message: "That recovery code was already used." } };
+    if (String(body?.recoveryCode || "").trim() !== pretend.validRecoveryCode) {
+      return { status: 400, body: { ok: false, code: "BAD_RECOVERY_CODE", message: "That recovery code didn't match." } };
+    }
+    if (!/^\d{4}$/.test(String(body?.newPin || ""))) {
+      return { status: 400, body: { ok: false, code: "INVALID_PIN", message: "PIN must be 4 digits." } };
+    }
+    pretend.recoveryUsed = true;
+    return { status: 200, body: { ok: true } };
+  };
+
+  const street = {
+    me: null,
+    people: [],
+    features: {},
+    start: "setup", // "setup" | "recover" | "homescreen"
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 1000 : 180));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND" } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) { return path; },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2) + Date.now(); },
+    face(name) { return { fox:"🦊", owl:"🦉", panda:"🐼", lion:"🦁", dragon:"🐲", unicorn:"🦄", rocket:"🚀", star:"⭐", cat:"🐱", bear:"🐻", frog:"🐸" }[name] ?? "🏠"; },
+    keep(name, value) {
+      const key = "nobody:" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem("nobody:" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave() { backs.length = 0; PLACE.close(); document.getElementById("place").textContent = "(back to the houses)"; },
+    meChanged() {},
+  };
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+const PLACE = (() => {
+  const CSS = `
+    #place-setup { --neon:#facc15; --wall:#0f172a; --card:#111c33; --line:rgba(255,255,255,.16); --soft:#cbd5e1; --ok:#4ade80; --bad:#f87171; color:#f8fafc; font:16px system-ui,sans-serif; padding:12px 12px calc(28px + env(safe-area-inset-bottom)); max-width:520px; margin:0 auto; overflow-x:hidden; }
+    #place-setup * { box-sizing:border-box; }
+    #place-setup .hero { background:linear-gradient(135deg, #0f172a, #1e293b); border:2px solid var(--neon); border-radius:18px; padding:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+    #place-setup .hero h1 { margin:0; font-size:20px; }
+    #place-setup .hero p { margin:2px 0 0; font-size:14px; color:var(--soft); }
+    #place-setup .lamps { display:flex; gap:8px; justify-content:center; margin:10px 0 14px; }
+    #place-setup .lamp { width:18px; height:18px; border-radius:50%; background:#1e293b; border:2px solid var(--line); }
+    #place-setup .lamp.on { background:var(--neon); border-color:#fef08a; box-shadow:0 0 12px var(--neon); }
+    #place-setup .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+    #place-setup .input { width:100%; min-height:48px; border-radius:12px; border:1px solid var(--line); background:#020617; color:#f8fafc; padding:10px 12px; font:16px system-ui,sans-serif; margin-top:6px; }
+    #place-setup .label { display:block; font-size:14px; color:var(--soft); margin-top:10px; }
+    #place-setup .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+    #place-setup .btn { min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:#1e293b; color:#f8fafc; font:600 16px system-ui,sans-serif; padding:10px 14px; }
+    #place-setup .btn.gold { background:var(--neon); color:#0f172a; border-color:var(--neon); font-weight:700; }
+    #place-setup .btn.bad { border-color:var(--bad); color:#fecaca; }
+    #place-setup .notice { background:#1e293b; border:1px solid var(--neon); color:#fef9c3; border-radius:14px; padding:10px 12px; margin-bottom:10px; }
+    #place-setup .notice.bad { border-color:var(--bad); color:#fee2e2; }
+    #place-setup .notice.ok { border-color:var(--ok); color:#dcfce7; }
+    #place-setup .small { font-size:14px; color:var(--soft); }
+    #place-setup .test-panel { background:#020617; border:1px dashed var(--line); border-radius:14px; padding:10px; margin-bottom:12px; }
+    #place-setup .test-panel label { display:inline-flex; align-items:center; gap:6px; margin-right:10px; font-size:14px; color:var(--soft); }
+  `;
+
+  const AVATARS = ["fox", "owl", "panda", "lion", "dragon", "unicorn", "rocket", "star", "cat", "bear", "frog"];
+  const COLORS = ["blue", "red", "yellow", "green", "teal", "purple", "pink", "orange"];
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  let root = null;
+  let s = null;
+  let ui = {
+    mode: "setup", // setup | recover | homescreen
+    step: 1,       // 1..4
+    setupCode: "",
+    admin: { displayName: "", avatar: "fox", color: "blue", pin1: "", pin2: "" },
+    kids: [],      // up to 4
+    kidDraft: { displayName: "", avatar: "rocket", color: "green", pin1: "", pin2: "" },
+    recoveryCode: "",
+    newPin1: "",
+    newPin2: "",
+    msg: "",
+    msgKind: "",
+    busy: false,
+    showTest: false,
+  };
+
+  function setMsg(m, k) { ui.msg = m; ui.msgKind = k || ""; render(); }
+
+  function renderPersonFields(target) {
+    const f = el("div");
+    f.appendChild(el("label", "label", "Name"));
+    const n = el("input", "input"); n.value = target.displayName; n.oninput = () => { target.displayName = n.value; }; f.appendChild(n);
+    f.appendChild(el("label", "label", "Picture"));
+    const av = document.createElement("select"); av.className = "input";
+    AVATARS.forEach((a) => { const o = document.createElement("option"); o.value = a; o.textContent = s.face(a) + " " + a; o.selected = target.avatar === a; av.appendChild(o); });
+    av.onchange = () => { target.avatar = av.value; }; f.appendChild(av);
+    f.appendChild(el("label", "label", "Color"));
+    const co = document.createElement("select"); co.className = "input";
+    COLORS.forEach((c) => { const o = document.createElement("option"); o.value = c; o.textContent = c; o.selected = target.color === c; co.appendChild(o); });
+    co.onchange = () => { target.color = co.value; }; f.appendChild(co);
+    f.appendChild(el("label", "label", "4-digit PIN (never stored on this phone)"));
+    const p1 = el("input", "input"); p1.type = "password"; p1.inputMode = "numeric"; p1.maxLength = 4; p1.value = target.pin1;
+    p1.oninput = () => { target.pin1 = p1.value.replace(/\D/g, "").slice(0, 4); }; f.appendChild(p1);
+    f.appendChild(el("label", "label", "Type PIN again"));
+    const p2 = el("input", "input"); p2.type = "password"; p2.inputMode = "numeric"; p2.maxLength = 4; p2.value = target.pin2;
+    p2.oninput = () => { target.pin2 = p2.value.replace(/\D/g, "").slice(0, 4); }; f.appendChild(p2);
+    return f;
+  }
+
+  function validPerson(p) {
+    return p.displayName.trim().length > 0 && /^\d{4}$/.test(p.pin1) && p.pin1 === p.pin2;
+  }
+
+  function checkDupName(name) {
+    const low = name.trim().toLowerCase();
+    return [ui.admin, ...ui.kids].some((p) => p.displayName.trim().toLowerCase() === low);
+  }
+
+  function renderSetup() {
+    const wrap = el("div");
+    const lamps = el("div", "lamps");
+    const count = 1 + ui.kids.length + (ui.step >= 2 ? 0 : 0);
+    for (let i = 0; i < 5; i++) lamps.appendChild(el("div", "lamp" + (i < count ? " on" : "")));
+    wrap.appendChild(lamps);
+
+    const card = el("div", "card");
+    if (ui.step === 1) {
+      card.appendChild(el("h2", "", "1. Setup code"));
+      if (typeof pretend !== "undefined") card.appendChild(el("p", "small", "Test code: FAMILY-1234"));
+      const code = el("input", "input");
+      code.placeholder = "Enter setup code";
+      code.value = ui.setupCode;
+      code.oninput = () => { ui.setupCode = code.value; };
+      card.appendChild(code);
+      const row = el("div", "row");
+      const next = el("button", "btn gold", "Next");
+      next.onclick = () => {
+        if (!ui.setupCode.trim()) { setMsg("Type the setup code first.", "bad"); return; }
+        ui.msg = ""; ui.step = 2; render();
+      };
+      const restore = el("button", "btn", "Put a backup in");
+      restore.onclick = () => (s.open ? s.open("backup", "restore") : s.leave());
+      row.append(next, restore);
+      card.appendChild(row);
+    } else if (ui.step === 2) {
+      card.appendChild(el("h2", "", "2. Make yourself (Parent)"));
+      card.appendChild(renderPersonFields(ui.admin));
+      const row = el("div", "row");
+      const back = el("button", "btn", "Back");
+      back.onclick = () => { ui.step = 1; ui.msg = ""; render(); };
+      const next = el("button", "btn gold", "Next: Add kids");
+      next.onclick = () => {
+        if (!validPerson(ui.admin)) { setMsg("Enter your name and matching 4-digit PINs.", "bad"); return; }
+        ui.msg = ""; ui.step = 3; render();
+      };
+      row.append(back, next);
+      card.appendChild(row);
+    } else if (ui.step === 3) {
+      card.appendChild(el("h2", "", "3. Add kids (" + ui.kids.length + "/4)"));
+      ui.kids.forEach((k, idx) => {
+        const kr = el("div", "row");
+        kr.style.justifyContent = "space-between";
+        kr.appendChild(el("span", "", s.face(k.avatar) + " " + k.displayName + " (" + k.color + ")"));
+        const rm = el("button", "btn bad", "Remove");
+        rm.onclick = () => { ui.kids.splice(idx, 1); render(); };
+        kr.appendChild(rm);
+        card.appendChild(kr);
+      });
+      if (ui.kids.length < 4) {
+        card.appendChild(renderPersonFields(ui.kidDraft));
+        const addK = el("button", "btn", "+ Add this kid");
+        addK.style.marginTop = "10px";
+        addK.onclick = () => {
+          if (!validPerson(ui.kidDraft)) { setMsg("Enter the kid's name and matching 4-digit PINs.", "bad"); return; }
+          if (checkDupName(ui.kidDraft.displayName)) { setMsg("Two people have that same name. Pick a different name.", "bad"); return; }
+          ui.kids.push({ ...ui.kidDraft });
+          ui.kidDraft = { displayName: "", avatar: "cat", color: "purple", pin1: "", pin2: "" };
+          setMsg("Kid added!", "ok");
+        };
+        card.appendChild(addK);
+      }
+      const row = el("div", "row");
+      const back = el("button", "btn", "Back");
+      back.onclick = () => { ui.step = 2; ui.msg = ""; render(); };
+      const next = el("button", "btn gold", "Review");
+      next.onclick = () => { ui.msg = ""; ui.step = 4; render(); };
+      row.append(back, next);
+      card.appendChild(row);
+    } else {
+      card.appendChild(el("h2", "", "4. Look it over"));
+      card.appendChild(el("p", "", s.face(ui.admin.avatar) + " " + ui.admin.displayName + " (Parent, " + ui.admin.color + ")"));
+      ui.kids.forEach((k) => card.appendChild(el("p", "", s.face(k.avatar) + " " + k.displayName + " (Kid, " + k.color + ")")));
+      const row = el("div", "row");
+      const back = el("button", "btn", "Back");
+      back.onclick = () => { ui.step = 3; ui.msg = ""; render(); };
+      const done = el("button", "btn gold", ui.busy ? "Saving..." : "Done");
+      done.disabled = ui.busy;
+      done.onclick = async () => {
+        ui.busy = true;
+        render();
+        const people = [
+          { role: "admin", displayName: ui.admin.displayName.trim(), avatar: ui.admin.avatar, color: ui.admin.color, pin: ui.admin.pin1 },
+          ...ui.kids.map((k) => ({ role: "kid", displayName: k.displayName.trim(), avatar: k.avatar, color: k.color, pin: k.pin1 })),
+        ];
+        try {
+          const r = await s.ask("POST", "/accounts/setup", { setupCode: ui.setupCode.trim(), people });
+          if (r.status === 409 && r.body?.code === "SETUP_DONE") { s.leave(); return; }
+          if (r.body?.code === "BAD_SETUP_CODE") { ui.step = 1; ui.busy = false; setMsg(r.body.message || "Bad setup code.", "bad"); return; }
+          if (r.status >= 400) { ui.busy = false; setMsg(r.body?.message || "Couldn't finish setup.", "bad"); return; }
+          ui.busy = false;
+          s.leave();
+        } catch (e) {
+          ui.busy = false;
+          setMsg(e.message === "NO_INTERNET" ? "No internet — tap Done again when connected." : "Lost answer — tap Done again.", "bad");
+        }
+      };
+      row.append(back, done);
+      card.appendChild(row);
+    }
+    wrap.appendChild(card);
+    return wrap;
+  }
+
+  function renderRecover() {
+    const card = el("div", "card");
+    if (ui.recovered) {
+      const done = el("button", "btn gold", "Go log in");
+      done.onclick = () => s.leave();
+      card.appendChild(done);
+      return card;
+    }
+    card.appendChild(el("h2", "", "Forgot parent PIN?"));
+    if (typeof pretend !== "undefined") card.appendChild(el("p", "small", "Test code: RECOVER-9999 (works once)"));
+    const rc = el("input", "input"); rc.placeholder = "Recovery code"; rc.value = ui.recoveryCode;
+    rc.oninput = () => { ui.recoveryCode = rc.value; };
+    const p1 = el("input", "input"); p1.type = "password"; p1.inputMode = "numeric"; p1.maxLength = 4; p1.placeholder = "New 4-digit PIN"; p1.value = ui.newPin1;
+    p1.oninput = () => { ui.newPin1 = p1.value.replace(/\D/g, "").slice(0, 4); };
+    const p2 = el("input", "input"); p2.type = "password"; p2.inputMode = "numeric"; p2.maxLength = 4; p2.placeholder = "Type new PIN again"; p2.value = ui.newPin2;
+    p2.oninput = () => { ui.newPin2 = p2.value.replace(/\D/g, "").slice(0, 4); };
+    const go = el("button", "btn gold", "Reset PIN");
+    go.style.marginTop = "12px";
+    go.onclick = async () => {
+      if (!ui.recoveryCode.trim() || !/^\d{4}$/.test(ui.newPin1) || ui.newPin1 !== ui.newPin2) {
+        setMsg("Enter the recovery code and matching 4-digit PINs.", "bad");
+        return;
+      }
+      try {
+        const r = await s.ask("POST", "/accounts/recover", { recoveryCode: ui.recoveryCode.trim(), newPin: ui.newPin1 });
+        if (r.status >= 400) { setMsg(r.body?.message || "Couldn't reset PIN.", "bad"); return; }
+        ui.recoveryCode = ""; ui.newPin1 = ""; ui.newPin2 = "";
+        ui.recovered = true;
+        setMsg("PIN changed! Now log in with the new one.", "ok");
+      } catch {
+        setMsg("No internet right now.", "bad");
+      }
+    };
+    card.append(rc, p1, p2, go);
+    return card;
+  }
+
+  function renderHomeScreen() {
+    const card = el("div", "card");
+    card.appendChild(el("h2", "", "Put it on your phone"));
+    card.appendChild(el("h3", "", "iPhone (Safari)"));
+    card.appendChild(el("p", "small", "Tap the Share button at the bottom, then tap Add to Home Screen."));
+    card.appendChild(el("h3", "", "Android (Chrome)"));
+    card.appendChild(el("p", "small", "Tap the 3 dots at the top right, then tap Add to Home Screen or Install app."));
+    const ok = el("button", "btn gold", "Got it!");
+    ok.onclick = () => s.leave();
+    card.appendChild(ok);
+    return card;
+  }
+
+  function renderTestPanel() {
+    const box = el("div", "test-panel");
+    [["setup", "Setup"], ["recover", "Recover PIN"], ["homescreen", "Home screen"]].forEach(([m, label]) => {
+      const b = el("button", "btn", label);
+      b.style.marginRight = "6px";
+      b.onclick = () => { ui.mode = m; ui.msg = ""; render(); };
+      box.appendChild(b);
+    });
+    if (typeof pretend !== "undefined") {
+      const l = el("label");
+      const c = document.createElement("input");
+      c.type = "checkbox"; c.checked = pretend.offline;
+      c.onchange = () => { pretend.offline = c.checked; };
+      l.append(c, document.createTextNode(" No internet"));
+      box.appendChild(l);
+    }
+    return box;
+  }
+
+  function render() {
+    if (!root) return;
+    root.textContent = "";
+    const hero = el("div", "hero");
+    const hl = el("div");
+    hl.append(el("h1", "", "💡 First day"), el("p", "", "Turning the street lights on"));
+    const tBtn = el("button", "btn", "Test");
+    tBtn.onclick = () => { ui.showTest = !ui.showTest; render(); };
+    hero.append(hl);
+    if (typeof pretend !== "undefined") hero.append(tBtn); // only on this building's own test page
+    root.appendChild(hero);
+    if (ui.showTest) root.appendChild(renderTestPanel());
+    if (ui.msg) root.appendChild(el("div", "notice " + ui.msgKind, ui.msg));
+
+    if (ui.mode === "recover") root.appendChild(renderRecover());
+    else if (ui.mode === "homescreen") root.appendChild(renderHomeScreen());
+    else root.appendChild(renderSetup());
+  }
+
+  return {
+    id: "setup",
+    title: "First day",
+    open(box, streetRef) {
+      s = streetRef;
+      ui.mode = s.start || "setup";
+      if (!document.getElementById("style-setup")) {
+        const st = document.createElement("style");
+        st.id = "style-setup";
+        st.textContent = CSS;
+        document.head.appendChild(st);
+      }
+      box.textContent = "";
+      root = el("div");
+      root.id = "place-setup";
+      box.appendChild(root);
+      render();
+    },
+    close() {
+      if (root) { root.remove(); root = null; }
+    },
+  };
+})();
+</script>
+</body>
+</html>

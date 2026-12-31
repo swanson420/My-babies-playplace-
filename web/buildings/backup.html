@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Backup</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; padding-bottom:env(safe-area-inset-bottom); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; padding-top:max(10px, env(safe-area-inset-top)); border-bottom:1px solid var(--line); }
+  #place { max-width:560px; margin:0 auto; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back">⬅️ Back</button><b id="title"></b></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    failOnce: false,
+    skippedCount: 1,
+    parts: [
+      { name: "messages", isPrivate: false },
+      { name: "journals", isPrivate: true },
+      { name: "drawings", isPrivate: false },
+      { name: "accounts", isPrivate: false },
+    ],
+    partRows: {
+      messages: Array.from({ length: 25 }, (_, i) => ({ id: "m" + i, text: "Hello " + i })),
+      journals: null, // private -> sealed
+      drawings: [{ id: "d1", title: "Rainbow" }],
+      accounts: [
+        { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue" },
+        { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" },
+      ],
+    },
+    files: [
+      { id: "f1", kind: "song", originalName: "jam.mp3", contentType: "audio/mpeg", sizeBytes: 12 },
+      { id: "f2", kind: "image", originalName: "pic.png", contentType: "image/png", sizeBytes: 10 },
+    ],
+    restoredParts: {},
+    restoredFiles: [],
+    answers: {},
+  };
+
+  function qp(path, key) { return new URL(path, "https://example.invalid").searchParams.get(key); }
+
+  pretend.answers["GET /backup/parts"] = () => ({ status: 200, body: { ok: true, parts: pretend.parts } });
+  pretend.answers["GET /backup/parts/:name"] = (_b, path) => {
+    const name = path.split("?")[0].split("/")[3];
+    if (name === "journals") {
+      return { status: 200, body: { ok: true, sealed: "SEALED_BLOB_BASE64_PRETEND", next: null } };
+    }
+    const all = pretend.partRows[name] || [];
+    const after = Number(qp(path, "after") || 0);
+    const slice = all.slice(after, after + 15);
+    const next = after + 15 < all.length ? String(after + 15) : null;
+    return { status: 200, body: { ok: true, rows: slice, next } };
+  };
+  pretend.answers["GET /backup/files"] = (_b, path) => {
+    const cursor = Number(qp(path, "cursor") || 0);
+    const slice = pretend.files.slice(cursor, cursor + 1);
+    const nextCursor = cursor + 1 < pretend.files.length ? String(cursor + 1) : null;
+    return { status: 200, body: { ok: true, files: slice, nextCursor } };
+  };
+  pretend.answers["POST /backup/people"] = () => ({ status: 200, body: { ok: true } });
+  pretend.answers["POST /accounts/login"] = (body) => {
+    if (!/^\d{4}$/.test(String(body?.pin || ""))) return { status: 400, body: { ok: false, code: "INVALID_PIN", message: "Enter 4-digit PIN." } };
+    return { status: 200, body: { ok: true, account: pretend.partRows.accounts[0] } };
+  };
+  pretend.answers["POST /backup/files"] = (_b, path) => {
+    pretend.restoredFiles.push(qp(path, "record"));
+    return { status: 200, body: { ok: true } };
+  };
+  pretend.answers["POST /backup/parts/:name"] = (body, path) => {
+    const name = path.split("?")[0].split("/")[3];
+    pretend.restoredParts[name] = (pretend.restoredParts[name] || 0) + 1;
+    const skipped = (name === "messages" && pretend.skippedCount > 0) ? ["m0 (pretend duplicate)"] : [];
+    return { status: 200, body: { ok: true, skipped } };
+  };
+
+  // Intercept fetch only for pretend backup binary URLs in standalone test mode
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async (url, opts) => {
+    if (typeof url === "string" && url.startsWith("pretend-file://")) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 600 : 120));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      const id = url.replace("pretend-file://", "");
+      const meta = pretend.files.find((f) => f.id === id);
+      const data = "X".repeat(meta ? meta.sizeBytes : 4);
+      return new Response(new Blob([data], { type: "application/octet-stream" }), { status: 200 });
+    }
+    return origFetch(url, opts);
+  };
+
+  const street = {
+    me: { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue" },
+    people: [{ id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue", isActive: true }],
+    features: {},
+    start: "save", // "save" or "restore"
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 700 : 120));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      if (pretend.failOnce) { pretend.failOnce = false; throw new Error("NO_INTERNET"); }
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND" } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) {
+      const m = path.match(/^\/backup\/files\/([^/]+)$/);
+      return m ? "pretend-file://" + decodeURIComponent(m[1]) : path;
+    },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2) + Date.now(); },
+    face(name) { return { fox:"🦊", rocket:"🚀" }[name] ?? "🏠"; },
+    keep() { return true; },
+    kept() { return null; },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave() { backs.length = 0; PLACE.close(); document.getElementById("place").textContent = "(back on the street)"; },
+    meChanged() {},
+  };
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+const PLACE = (() => {
+  const CSS = `
+    #place-backup { --neon:#facc15; --wall:#0f172a; --card:#111c33; --line:rgba(255,255,255,.16); --soft:#cbd5e1; --ok:#4ade80; --bad:#f87171; color:#f8fafc; font:16px system-ui,sans-serif; padding:12px 12px calc(28px + env(safe-area-inset-bottom)); max-width:560px; margin:0 auto; overflow-x:hidden; }
+    #place-backup * { box-sizing:border-box; }
+    #place-backup .hero { background:linear-gradient(135deg, #0f172a, #1e293b); border:2px solid var(--neon); border-radius:18px; padding:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+    #place-backup .hero h1 { margin:0; font-size:20px; }
+    #place-backup .hero p { margin:2px 0 0; font-size:14px; color:var(--soft); }
+    #place-backup .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+    #place-backup .notice { background:#1e293b; border:1px solid var(--neon); color:#fef9c3; border-radius:14px; padding:10px 12px; margin-bottom:10px; font-size:15px; }
+    #place-backup .notice.ok { border-color:var(--ok); color:#dcfce7; background:#052e16; }
+    #place-backup .notice.bad { border-color:var(--bad); color:#fee2e2; background:#450a0a; }
+    #place-backup .btn { min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:#1e293b; color:#f8fafc; font:600 16px system-ui,sans-serif; padding:10px 14px; }
+    #place-backup .btn.gold { background:var(--neon); color:#0f172a; border-color:var(--neon); font-weight:700; }
+    #place-backup .btn.bad { border-color:var(--bad); color:#fecaca; }
+    #place-backup .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
+    #place-backup .input { width:100%; min-height:48px; border-radius:12px; border:1px solid var(--line); background:#020617; color:#f8fafc; padding:10px 12px; font:16px system-ui,sans-serif; margin-top:6px; }
+    #place-backup .log { max-height:190px; overflow:auto; background:#020617; border:1px solid var(--line); border-radius:12px; padding:10px; font:13px ui-monospace,monospace; color:#cbd5e1; white-space:pre-wrap; margin-top:10px; }
+    #place-backup .small { font-size:14px; color:var(--soft); }
+    #place-backup .test-panel { background:#020617; border:1px dashed var(--line); border-radius:14px; padding:10px; margin-bottom:12px; }
+    #place-backup .test-panel label { display:inline-flex; align-items:center; gap:6px; margin-right:10px; font-size:14px; color:var(--soft); }
+  `;
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  // Minimal folder adapter (supports real FileSystemDirectoryHandle OR in-memory test folder)
+  function makeMemoryFolder() {
+    const map = new Map();
+    return {
+      name: "pretend-backup-folder",
+      async writeJSON(name, obj) { map.set(name, new Blob([JSON.stringify(obj)], { type: "application/json" })); },
+      async writeBlob(name, blob) { map.set(name, blob); },
+      async readJSON(name) { const b = map.get(name); if (!b) return null; return JSON.parse(await b.text()); },
+      async getBlob(name) { return map.get(name) || null; },
+      async remove(name) { map.delete(name); },
+      async sizeOf(name) { const b = map.get(name); return b ? b.size : -1; },
+      list() { return Array.from(map.keys()); },
+    };
+  }
+
+  function wrapRealFolder(handle) {
+    async function getSub(name, create) {
+      const parts = name.split("/");
+      let dir = handle;
+      for (let i = 0; i < parts.length - 1; i++) {
+        dir = await dir.getDirectoryHandle(parts[i], { create });
+      }
+      return { dir, file: parts[parts.length - 1] };
+    }
+    return {
+      name: handle.name,
+      async writeJSON(name, obj) {
+        const { dir, file } = await getSub(name, true);
+        const fh = await dir.getFileHandle(file, { create: true });
+        const w = await fh.createWritable();
+        await w.write(JSON.stringify(obj));
+        await w.close();
+      },
+      async writeBlob(name, blob) {
+        const { dir, file } = await getSub(name, true);
+        const fh = await dir.getFileHandle(file, { create: true });
+        const w = await fh.createWritable();
+        await w.write(blob);
+        await w.close();
+      },
+      async readJSON(name) {
+        try {
+          const { dir, file } = await getSub(name, false);
+          const fh = await dir.getFileHandle(file);
+          return JSON.parse(await (await fh.getFile()).text());
+        } catch { return null; }
+      },
+      async getBlob(name) {
+        try {
+          const { dir, file } = await getSub(name, false);
+          const fh = await dir.getFileHandle(file);
+          return await fh.getFile();
+        } catch { return null; }
+      },
+      async remove(name) {
+        try {
+          const { dir, file } = await getSub(name, false);
+          await dir.removeEntry(file);
+        } catch {}
+      },
+      async sizeOf(name) {
+        try {
+          const { dir, file } = await getSub(name, false);
+          const fh = await dir.getFileHandle(file);
+          return (await fh.getFile()).size;
+        } catch { return -1; }
+      },
+    };
+  }
+
+  async function retryWithBackoff(fn, logFn, stopRef) {
+    let wait = 400;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      if (stopRef.cancelled) throw new Error("CANCELLED");
+      try { return await fn(); }
+      catch (e) {
+        if (attempt === 5) throw e;
+        logFn("Retry " + attempt + " in " + wait + "ms (" + (e.message || "error") + ")");
+        await new Promise((r) => setTimeout(r, wait));
+        wait = Math.min(wait * 2, 5000);
+      }
+    }
+  }
+
+  let root = null;
+  let s = null;
+  const memFolder = makeMemoryFolder();
+  let ui = {
+    mode: "save", // save | restore
+    folder: null,
+    running: false,
+    stopRef: { cancelled: false },
+    logs: [],
+    msg: "",
+    msgKind: "",
+    skipped: [],
+    setupCode: "",
+    parentAccountId: "",
+    parentPin: "",
+    needLogin: false,
+    peopleList: [],
+    showTest: false,
+  };
+
+  function log(line) {
+    ui.logs.push(line);
+    if (ui.logs.length > 80) ui.logs.shift();
+    render();
+  }
+
+  async function pickRealFolder() {
+    if (typeof window.showDirectoryPicker !== "function") {
+      ui.msg = "Do this on a computer with Chrome or Edge.";
+      ui.msgKind = "bad";
+      render();
+      return;
+    }
+    try {
+      const h = await window.showDirectoryPicker({ mode: "readwrite" });
+      ui.folder = wrapRealFolder(h);
+      ui.msg = "Picked folder: " + h.name;
+      ui.msgKind = "ok";
+      render();
+    } catch {}
+  }
+
+  async function runSave() {
+    if (!ui.folder) { ui.msg = "Pick a folder first."; ui.msgKind = "bad"; render(); return; }
+    ui.running = true;
+    ui.stopRef = { cancelled: false };
+    ui.logs = [];
+    ui.msg = "Saving backup...";
+    ui.msgKind = "";
+    render();
+
+    let totalRows = 0;
+    let totalFiles = 0;
+    try {
+      // Remove finished marker first when re-saving to the same folder
+      await ui.folder.remove("backup-finished.json");
+      log("Removed old finished marker.");
+
+      const partsRes = await retryWithBackoff(async () => {
+        const r = await s.ask("GET", "/backup/parts");
+        if (r.status >= 400) throw new Error(r.body?.message || "Failed /backup/parts");
+        return r;
+      }, log, ui.stopRef);
+      const parts = Array.isArray(partsRes.body?.parts) ? partsRes.body.parts : [];
+      await ui.folder.writeJSON("parts.json", { parts });
+      log("Saved parts.json (" + parts.length + " parts).");
+
+      const ordered = parts.filter((p) => p.name !== "accounts");
+      const accountsPart = parts.find((p) => p.name === "accounts");
+
+      async function savePart(part) {
+        let after = null;
+        let page = 0;
+        const pageNames = [];
+        while (true) {
+          const path = "/backup/parts/" + encodeURIComponent(part.name) + (after !== null ? "?after=" + encodeURIComponent(after) : "");
+          const r = await retryWithBackoff(async () => {
+            const x = await s.ask("GET", path);
+            if (x.status >= 400) throw new Error(x.body?.message || "Part failed");
+            return x;
+          }, log, ui.stopRef);
+          const fname = "parts/" + part.name + "_" + page + ".json";
+          await ui.folder.writeJSON(fname, r.body);
+          pageNames.push(fname);
+          if (Array.isArray(r.body?.rows)) totalRows += r.body.rows.length;
+          else if (r.body?.sealed) totalRows += 1;
+          log("Saved " + fname);
+          if (r.body?.next === null || r.body?.next === undefined) break;
+          after = r.body.next;
+          page++;
+        }
+        return pageNames;
+      }
+
+      const manifestParts = [];
+      for (const part of ordered) {
+        const pages = await savePart(part);
+        manifestParts.push({ name: part.name, isPrivate: part.isPrivate, pages });
+      }
+
+      // Files via fetch(street.link(...))
+      let cursor = null;
+      const allRecords = [];
+      while (true) {
+        const path = "/backup/files" + (cursor !== null ? "?cursor=" + encodeURIComponent(cursor) : "");
+        const r = await retryWithBackoff(async () => {
+          const x = await s.ask("GET", path);
+          if (x.status >= 400) throw new Error("Files list failed");
+          return x;
+        }, log, ui.stopRef);
+        const list = Array.isArray(r.body?.files) ? r.body.files : [];
+        for (const rec of list) {
+          allRecords.push(rec);
+          const fpath = "files/" + rec.id;
+          const existingSize = await ui.folder.sizeOf(fpath);
+          if (existingSize === rec.sizeBytes) {
+            log("Skipped file (size matches): " + rec.id);
+          } else {
+            const blob = await retryWithBackoff(async () => {
+              const resp = await fetch(s.link("/backup/files/" + encodeURIComponent(rec.id)));
+              if (!resp.ok) throw new Error("File fetch " + resp.status);
+              return await resp.blob();
+            }, log, ui.stopRef);
+            await ui.folder.writeBlob(fpath, blob);
+            log("Saved file " + rec.id + " (" + blob.size + " bytes)");
+          }
+          totalFiles++;
+        }
+        if (r.body?.nextCursor === null || r.body?.nextCursor === undefined) break;
+        cursor = r.body.nextCursor;
+      }
+      await ui.folder.writeJSON("files.json", { files: allRecords });
+
+      // Accounts last
+      if (accountsPart) {
+        const pages = await savePart(accountsPart);
+        manifestParts.push({ name: "accounts", isPrivate: accountsPart.isPrivate, pages });
+      }
+
+      await ui.folder.writeJSON("backup-finished.json", {
+        finishedAt: new Date().toISOString(),
+        version: 1,
+        totalRows,
+        totalFiles,
+        parts: manifestParts,
+      });
+      ui.msg = "Backup finished! " + totalRows + " rows, " + totalFiles + " files.";
+      ui.msgKind = "ok";
+      log("Wrote backup-finished.json");
+    } catch (e) {
+      ui.msg = e.message === "CANCELLED" ? "Paused — run again to resume missing pieces." : ("Backup stopped: " + e.message);
+      ui.msgKind = "bad";
+      log(ui.msg);
+    } finally {
+      ui.running = false;
+      render();
+    }
+  }
+
+  async function runRestoreStep1() {
+    if (!ui.folder) { ui.msg = "Pick a backup folder first."; ui.msgKind = "bad"; render(); return; }
+    const fin = await ui.folder.readJSON("backup-finished.json");
+    if (!fin) { ui.msg = "No backup-finished.json found — this backup didn't finish."; ui.msgKind = "bad"; render(); return; }
+
+    ui.running = true;
+    ui.logs = [];
+    ui.skipped = [];
+    try {
+      const accMeta = (fin.parts || []).find((p) => p.name === "accounts");
+      const peopleRows = [];
+      for (const pg of (accMeta?.pages || [])) {
+        const data = await ui.folder.readJSON(pg);
+        if (Array.isArray(data?.rows)) peopleRows.push(...data.rows);
+      }
+      ui.peopleList = peopleRows;
+      const r = await s.ask("POST", "/backup/people", { setupCode: ui.setupCode.trim(), rows: peopleRows });
+      if (r.status >= 400 && r.body?.code !== "SETUP_DONE") throw new Error(r.body?.message || "Couldn't restore people.");
+      log("People restored (" + peopleRows.length + "). Now log in as parent.");
+      ui.needLogin = true;
+      if (!ui.parentAccountId) {
+        const adm = peopleRows.find((p) => p.role === "admin") || peopleRows[0];
+        ui.parentAccountId = adm ? adm.id : "";
+      }
+      ui.msg = "Select the parent and enter their PIN from when the backup was made.";
+      ui.msgKind = "";
+    } catch (e) {
+      ui.msg = e.message;
+      ui.msgKind = "bad";
+    } finally {
+      ui.running = false;
+      render();
+    }
+  }
+
+  function noteSkipped(part, first, list) {
+    for (const k of Array.isArray(list) ? list : []) {
+      ui.skipped.push(part + (typeof k?.index === "number" ? " row " + (first + k.index + 1) : "") + ": " + (k?.error || k));
+    }
+  }
+
+  async function runRestoreStep2() {
+    ui.running = true;
+    ui.stopRef = { cancelled: false };
+    ui.skipped = [];
+    ui.msg = "Putting everything back...";
+    ui.msgKind = "";
+    render();
+    try {
+      const lr = await s.ask("POST", "/accounts/login", { accountId: ui.parentAccountId, pin: ui.parentPin, deviceId: s.newId() });
+      if (lr.status >= 400) throw new Error(lr.body?.message || "Login failed.");
+      ui.needLogin = false;
+      log("Logged in as parent.");
+
+      const fin = await ui.folder.readJSON("backup-finished.json");
+      const filesMeta = await ui.folder.readJSON("files.json");
+      for (const rec of (filesMeta?.files || [])) {
+        const blob = await ui.folder.getBlob("files/" + rec.id);
+        if (!blob) throw new Error("Missing file in folder: " + rec.id);
+        const fr = await retryWithBackoff(async () => {
+          const x = await s.send("POST", "/backup/files?record=" + encodeURIComponent(JSON.stringify(rec)), blob);
+          if (x.status >= 400) throw new Error("File restore failed");
+          return x;
+        }, log, ui.stopRef);
+        // "skipped" for a file just means the site already has it
+        log("Restored file " + rec.id);
+      }
+
+      // Restore remaining parts in OPPOSITE order from saving
+      const reverseParts = (fin.parts || []).filter((p) => p.name !== "accounts").slice().reverse();
+      for (const part of reverseParts) {
+        for (const pg of (part.pages || [])) {
+          const data = await ui.folder.readJSON(pg);
+          if (data?.sealed) {
+            const pr = await retryWithBackoff(() => s.ask("POST", "/backup/parts/" + encodeURIComponent(part.name), { sealed: data.sealed }), log, ui.stopRef);
+            if (pr.status >= 400) throw new Error(pr.body?.message || "Private part failed (check PRIVATE_SECRET)");
+            noteSkipped(part.name, 0, pr.body?.skipped);
+            log("Restored sealed part: " + part.name);
+          } else if (Array.isArray(data?.rows)) {
+            for (let i = 0; i < data.rows.length; i += 20) {
+              const chunk = data.rows.slice(i, i + 20);
+              const pr = await retryWithBackoff(() => s.ask("POST", "/backup/parts/" + encodeURIComponent(part.name), { rows: chunk }), log, ui.stopRef);
+              if (pr.status >= 400) throw new Error(pr.body?.message || "Part failed");
+              noteSkipped(part.name, i, pr.body?.skipped);
+              log("Restored " + part.name + " rows " + i + "-" + (i + chunk.length));
+            }
+          }
+        }
+      }
+      ui.msg = "Restore finished!" + (ui.skipped.length ? " " + ui.skipped.length + " skipped." : "");
+      ui.msgKind = "ok";
+    } catch (e) {
+      ui.msg = "Restore stopped: " + e.message;
+      ui.msgKind = "bad";
+      log(ui.msg);
+    } finally {
+      ui.running = false;
+      render();
+    }
+  }
+
+  function renderTestPanel() {
+    const box = el("div", "test-panel");
+    [["save", "Save mode"], ["restore", "Restore mode"]].forEach(([m, label]) => {
+      const b = el("button", "btn", label);
+      b.style.marginRight = "6px";
+      b.onclick = () => { ui.mode = m; ui.needLogin = false; ui.msg = ""; render(); };
+      box.appendChild(b);
+    });
+    if (typeof pretend !== "undefined") {
+      const l = el("label");
+      const c = document.createElement("input");
+      c.type = "checkbox"; c.checked = pretend.offline;
+      c.onchange = () => { pretend.offline = c.checked; };
+      l.append(c, document.createTextNode(" No internet"));
+      box.appendChild(l);
+    }
+    return box;
+  }
+
+  function render() {
+    if (!root) return;
+    root.textContent = "";
+
+    const hero = el("div", "hero");
+    const hl = el("div");
+    hl.append(el("h1", "", "🚚 Backup"), el("p", "", ui.mode === "restore" ? "Put a backup into a new site" : "Save everything to a computer folder"));
+    const tBtn = el("button", "btn", "Test");
+    tBtn.onclick = () => { ui.showTest = !ui.showTest; render(); };
+    hero.append(hl);
+    if (typeof pretend !== "undefined") hero.append(tBtn); // only on this building's own test page
+    root.appendChild(hero);
+
+    if (ui.showTest) root.appendChild(renderTestPanel());
+    root.appendChild(el("div", "notice", "Privacy note: drawings, photos, and saves in the backup folder can be opened by anyone with that folder. A new site needs the same PIN_SECRET and PRIVATE_SECRET."));
+
+    if (typeof window.showDirectoryPicker !== "function") {
+      root.appendChild(el("div", "notice bad", "Do this on a computer with Chrome or Edge."));
+    }
+    if (ui.msg) root.appendChild(el("div", "notice " + ui.msgKind, ui.msg));
+
+    const fc = el("div", "card");
+    fc.appendChild(el("b", "", "Folder: " + (ui.folder ? ui.folder.name : "None selected")));
+    const fRow = el("div", "row");
+    const pick = el("button", "btn", "Pick computer folder");
+    pick.onclick = pickRealFolder;
+    const mem = el("button", "btn", "Use test folder");
+    mem.onclick = () => { ui.folder = memFolder; ui.msg = "Using in-memory test folder."; ui.msgKind = "ok"; render(); };
+    fRow.append(pick);
+    if (typeof pretend !== "undefined") fRow.append(mem); // only on this building's own test page
+    fc.appendChild(fRow);
+    root.appendChild(fc);
+
+    if (ui.mode === "save") {
+      const c = el("div", "card");
+      const r = el("div", "row");
+      const go = el("button", "btn gold", ui.running ? "Saving..." : "Start / Resume Backup");
+      go.disabled = ui.running;
+      go.onclick = runSave;
+      r.appendChild(go);
+      if (ui.running) {
+        const st = el("button", "btn bad", "Stop");
+        st.onclick = () => { ui.stopRef.cancelled = true; };
+        r.appendChild(st);
+      }
+      c.appendChild(r);
+      root.appendChild(c);
+    } else {
+      const c = el("div", "card");
+      if (!ui.needLogin) {
+        c.appendChild(el("div", "small", "Setup code for the empty new site:"));
+        const sc = el("input", "input"); sc.value = ui.setupCode; sc.placeholder = "Setup code";
+        sc.oninput = () => { ui.setupCode = sc.value; };
+        const go = el("button", "btn gold", ui.running ? "Working..." : "Check folder & restore people");
+        go.style.marginTop = "10px";
+        go.disabled = ui.running;
+        go.onclick = runRestoreStep1;
+        c.append(sc, go);
+      } else {
+        c.appendChild(el("div", "small", "Parent account:"));
+        const sel = document.createElement("select"); sel.className = "input";
+        ui.peopleList.forEach((p) => {
+          const o = document.createElement("option"); o.value = p.id; o.textContent = (p.displayName ?? p.display_name) + " (" + (p.role === "admin" ? "parent" : "kid") + ")"; o.selected = p.id === ui.parentAccountId; sel.appendChild(o);
+        });
+        sel.onchange = () => { ui.parentAccountId = sel.value; };
+        const pin = el("input", "input"); pin.type = "password"; pin.inputMode = "numeric"; pin.maxLength = 4; pin.placeholder = "Parent PIN from backup"; pin.value = ui.parentPin;
+        pin.oninput = () => { ui.parentPin = pin.value.replace(/\D/g, "").slice(0, 4); };
+        const go = el("button", "btn gold", ui.running ? "Working..." : "Log in & restore files + parts");
+        go.style.marginTop = "10px";
+        go.disabled = ui.running;
+        go.onclick = runRestoreStep2;
+        c.append(sel, pin, go);
+      }
+      if (ui.skipped.length) {
+        c.appendChild(el("h3", "", "Skipped items:"));
+        ui.skipped.forEach((sk) => c.appendChild(el("div", "small", "• " + sk)));
+      }
+      const finBtn = el("button", "btn", "Back to street");
+      finBtn.style.marginTop = "10px";
+      finBtn.onclick = () => s.leave();
+      c.appendChild(finBtn);
+      root.appendChild(c);
+    }
+
+    if (ui.logs.length) {
+      root.appendChild(el("div", "log", ui.logs.join("\n")));
+    }
+  }
+
+  return {
+    id: "backup",
+    title: "Backup",
+    open(box, streetRef) {
+      s = streetRef;
+      ui.mode = s.start === "restore" ? "restore" : "save";
+      if (!document.getElementById("style-backup")) {
+        const st = document.createElement("style");
+        st.id = "style-backup";
+        st.textContent = CSS;
+        document.head.appendChild(st);
+      }
+      box.textContent = "";
+      root = el("div");
+      root.id = "place-backup";
+      box.appendChild(root);
+      render();
+    },
+    close() {
+      ui.stopRef.cancelled = true;
+      if (root) { root.remove(); root = null; }
+    },
+  };
+})();
+</script>
+</body>
+</html>

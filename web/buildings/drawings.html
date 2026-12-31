@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Building test — Drawing</title>
+<style>
+  :root { --night:#0e172a; --card:#0f172a; --line:rgba(255,255,255,.16); --text:#f8fafc; --soft:#cbd5e1; --gold:#facc15; --red:#ef4444; --blue:#1d4ed8; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; overflow-x:hidden; }
+  body { display:flex; flex-direction:column; padding-top:env(safe-area-inset-top, 0px); padding-bottom:env(safe-area-inset-bottom, 0px); }
+  button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px; flex-shrink:0; }
+  #bar #title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:18px; }
+  #place { flex:1; min-height:0; width:100%; max-width:520px; margin:0 auto; display:flex; flex-direction:column; }
+</style>
+</head>
+<body>
+<div id="bar"><button id="back" type="button">⬅️ Back</button><b id="title"></b><button id="test-toggle" type="button" style="font-size:14px;padding:8px 10px;">🧪 Test</button></div>
+<div id="test-panel" hidden style="max-width:520px;width:100%;margin:0 auto;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px;background:#090d1a;border-bottom:1px solid rgba(255,255,255,.16);"></div>
+<div id="place"></div>
+
+<!-- PRETEND: only for testing. The real street replaces all of this. -->
+<script>
+  const pretend = {
+    offline: false,
+    slow: false,
+    empty: false,
+    lots: false,
+    featureOff: false,
+    phoneFull: false,
+    answers: {},
+    links: {},
+    state: null,
+  };
+
+  function makeSvgUrl(svg) {
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  function makePretendDrawingsState() {
+    const now = Date.now();
+    pretend.links["/drawings/d1/picture"] = makeSvgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='640' height='800'><rect width='640' height='800' fill='#fef9c3'/><circle cx='320' cy='380' r='160' fill='#fb923c'/><polygon points='190,260 220,120 300,235' fill='#fb923c'/><polygon points='450,260 420,120 340,235' fill='#fb923c'/><circle cx='260' cy='355' r='20' fill='#090d1a'/><circle cx='380' cy='355' r='20' fill='#090d1a'/><path d='M260 430 Q320 490 380 430' stroke='#090d1a' stroke-width='12' fill='none' stroke-linecap='round'/></svg>");
+    pretend.links["/drawings/d2/picture"] = makeSvgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='640' height='800'><rect width='640' height='800' fill='#0f172a'/><path d='M320 140 L410 380 L230 380 Z' fill='#f87171'/><rect x='250' y='380' width='140' height='160' rx='18' fill='#e2e8f0'/><circle cx='320' cy='450' r='34' fill='#38bdf8'/><polygon points='270,540 370,540 320,660' fill='#facc15'/></svg>");
+    pretend.links["/drawings/d3/picture"] = makeSvgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='640' height='800'><rect width='640' height='800' fill='#dcfce7'/><circle cx='320' cy='400' r='180' fill='#4ade80'/><circle cx='260' cy='360' r='24' fill='#090d1a'/><circle cx='380' cy='360' r='24' fill='#090d1a'/><path d='M250 450 Q320 510 390 450' stroke='#090d1a' stroke-width='12' fill='none' stroke-linecap='round'/></svg>");
+
+    const drawings = [
+      { id: "d1", accountId: "kid1", title: "Orange Cat", isShared: false, createdAt: now - 300000, updatedAt: now - 300000 },
+      { id: "d2", accountId: "kid1", title: "Night Rocket", isShared: true, createdAt: now - 600000, updatedAt: now - 600000 },
+      { id: "d3", accountId: "kid2", title: "Happy Frog", isShared: true, createdAt: now - 900000, updatedAt: now - 900000 },
+    ];
+    return { drawings };
+  }
+
+  pretend.state = makePretendDrawingsState();
+
+  function pretendLotsDrawings() {
+    const now = Date.now() - 100000;
+    const out = [];
+    for (let i = 1; i <= 14; i++) {
+      const id = "lot_d_" + i;
+      if (!pretend.links["/drawings/" + id + "/picture"]) {
+        pretend.links["/drawings/" + id + "/picture"] = pretend.links["/drawings/d" + ((i % 3) + 1) + "/picture"];
+      }
+      out.push({ id, accountId: i % 3 === 0 ? "kid2" : "kid1", title: "Sketch #" + i, isShared: i % 2 === 0, createdAt: now - i * 40000, updatedAt: now - i * 40000 });
+    }
+    return out;
+  }
+
+  const street = {
+    me: { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green" },
+    people: [
+      { id: "admin", role: "admin", displayName: "Admin", avatar: "fox", color: "blue", isActive: true },
+      { id: "kid1", role: "kid", displayName: "Kid 1", avatar: "rocket", color: "green", isActive: true },
+      { id: "kid2", role: "kid", displayName: "Kid 2", avatar: "cat", color: "purple", isActive: true },
+      { id: "kid3", role: "kid", displayName: "Kid 3", avatar: "star", color: "orange", isActive: true },
+    ],
+    features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
+    start: null,
+    async ask(method, path, body) {
+      await new Promise((r) => setTimeout(r, pretend.slow ? 1200 : 180));
+      if (pretend.offline) throw new Error("NO_INTERNET");
+      if (pretend.featureOff || !this.features.drawings) {
+        return { status: 403, body: { ok: false, code: "FEATURE_OFF", message: "Drawing is closed right now." } };
+      }
+      const names = Object.keys(pretend.answers).sort((a, b) => b.length - a.length);
+      const name = names.find((n) => new RegExp("^" + n.replace(/:[a-zA-Z]+/g, "[^/?]+") + "(\\?.*)?$").test(method + " " + path));
+      if (!name) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Nothing pretend for " + method + " " + path } };
+      return structuredClone(await pretend.answers[name](body, path));
+    },
+    send(method, path, blob) { return this.ask(method, path, blob); },
+    link(path) {
+      const base = path.split("?")[0];
+      return pretend.links[base] ?? "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='640' height='800'><rect width='640' height='800' fill='white'/></svg>";
+    },
+    newId() { return crypto.randomUUID ? crypto.randomUUID() : "id_" + Math.random().toString(36).slice(2) + Date.now().toString(36); },
+    face(name) { return { fox:"🦊", owl:"🦉", panda:"🐼", lion:"🦁", dragon:"🐲", unicorn:"🦄", rocket:"🚀", star:"⭐", cat:"🐱", bear:"🐻", frog:"🐸" }[name] ?? "🏠"; },
+    keep(name, value) {
+      if (pretend.phoneFull && value !== null) return false;
+      const key = (this.me?.id ?? "nobody") + ":" + name;
+      try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { return false; }
+    },
+    kept(name) {
+      try { return JSON.parse(localStorage.getItem((this.me?.id ?? "nobody") + ":" + name) ?? "null"); }
+      catch { return null; }
+    },
+    deeper(onBack) { backs.push(onBack); history.pushState({}, ""); },
+    back() { history.back(); },
+    title(text) { document.getElementById("title").textContent = text; },
+    leave(why) {
+      backs.length = 0;
+      PLACE.close();
+      document.getElementById("place").textContent = why === "closed" ? "That's closed right now" : "(back on the street)";
+    },
+    meChanged(account) { Object.assign(this.me, account); const p = this.people.find((x) => x.id === account.id); if (p) Object.assign(p, account); },
+  };
+
+  pretend.answers["GET /drawings"] = () => {
+    if (pretend.empty) return { status: 200, body: { ok: true, drawings: [] } };
+    const list = pretend.lots
+      ? [...pretend.state.drawings.filter((d) => d.accountId === street.me.id), ...pretendLotsDrawings().filter((d) => d.accountId === street.me.id)]
+      : pretend.state.drawings.filter((d) => d.accountId === street.me.id);
+    list.sort((a, b) => b.updatedAt - a.updatedAt);
+    return { status: 200, body: { ok: true, drawings: list } };
+  };
+
+  pretend.answers["GET /drawings/shared"] = () => {
+    if (pretend.empty) return { status: 200, body: { ok: true, drawings: [] } };
+    const list = pretend.lots
+      ? [...pretend.state.drawings.filter((d) => d.isShared), ...pretendLotsDrawings().filter((d) => d.isShared)]
+      : pretend.state.drawings.filter((d) => d.isShared);
+    list.sort((a, b) => b.updatedAt - a.updatedAt);
+    return { status: 200, body: { ok: true, drawings: list } };
+  };
+
+  pretend.answers["POST /drawings"] = async (blob, path) => {
+    const params = new URLSearchParams(path.split("?")[1] || "");
+    const id = params.get("id") || street.newId();
+    const title = (params.get("title") || "Drawing").slice(0, 80);
+    const existing = pretend.state.drawings.find((d) => d.id === id);
+    if (existing) return { status: 200, body: { ok: true, drawing: existing } };
+    const now = Date.now();
+    const drawing = { id, accountId: street.me.id, title, isShared: false, createdAt: now, updatedAt: now };
+    if (typeof Blob !== "undefined" && blob instanceof Blob) {
+      pretend.links["/drawings/" + id + "/picture"] = URL.createObjectURL(blob);
+    }
+    pretend.state.drawings.unshift(drawing);
+    return { status: 200, body: { ok: true, drawing } };
+  };
+
+  pretend.answers["PUT /drawings/:id/picture"] = async (blob, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    const drawing = pretend.state.drawings.find((d) => d.id === id);
+    if (!drawing) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "That drawing is gone." } };
+    if (drawing.accountId !== street.me.id) return { status: 403, body: { ok: false, code: "NOT_YOUR_DRAWING", message: "You can only change your own drawings." } };
+    if (typeof Blob !== "undefined" && blob instanceof Blob) {
+      pretend.links["/drawings/" + id + "/picture"] = URL.createObjectURL(blob);
+    }
+    drawing.updatedAt = Date.now();
+    return { status: 200, body: { ok: true, drawing } };
+  };
+
+  pretend.answers["PATCH /drawings/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    const drawing = pretend.state.drawings.find((d) => d.id === id);
+    if (!drawing) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "That drawing is gone." } };
+    if (drawing.accountId !== street.me.id) return { status: 403, body: { ok: false, code: "NOT_YOUR_DRAWING", message: "You can only change your own drawings." } };
+    if (typeof body?.title === "string") {
+      const t = body.title.trim();
+      if (!t || [...t].length > 80) return { status: 400, body: { ok: false, code: "INVALID_TITLE", message: "Title must be 1 to 80 characters." } };
+      drawing.title = t;
+    }
+    if (typeof body?.isShared === "boolean") drawing.isShared = body.isShared;
+    drawing.updatedAt = Date.now();
+    return { status: 200, body: { ok: true, drawing } };
+  };
+
+  pretend.answers["DELETE /drawings/:id"] = (body, path) => {
+    const id = decodeURIComponent(path.split("/")[2]);
+    const idx = pretend.state.drawings.findIndex((d) => d.id === id);
+    if (idx < 0) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Already gone." } };
+    if (pretend.state.drawings[idx].accountId !== street.me.id) return { status: 403, body: { ok: false, code: "NOT_YOUR_DRAWING", message: "Not yours." } };
+    pretend.state.drawings.splice(idx, 1);
+    return { status: 200, body: { ok: true } };
+  };
+
+  function renderTestPanel() {
+    const panel = document.getElementById("test-panel");
+    panel.innerHTML = "";
+    [
+      { key: "offline", label: "No internet" },
+      { key: "slow", label: "Slow internet" },
+      { key: "empty", label: "Nothing yet" },
+      { key: "lots", label: "Lots of stuff" },
+      { key: "featureOff", label: "Feature off" },
+      { key: "phoneFull", label: "Phone full" },
+    ].forEach((t) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = (pretend[t.key] ? "● " : "○ ") + t.label;
+      b.style.cssText = "min-height:40px;padding:6px 10px;font-size:13px;" + (pretend[t.key] ? "border-color:#fb923c;color:#fb923c;" : "");
+      b.onclick = () => {
+        pretend[t.key] = !pretend[t.key];
+        if (t.key === "featureOff") street.features.drawings = !pretend.featureOff;
+        renderTestPanel();
+      };
+      panel.appendChild(b);
+    });
+  }
+
+  document.getElementById("test-toggle").onclick = () => {
+    const p = document.getElementById("test-panel");
+    p.hidden = !p.hidden;
+    if (!p.hidden) renderTestPanel();
+  };
+
+  const backs = [];
+  addEventListener("popstate", () => { const go = backs.pop(); if (go) go(); });
+  document.getElementById("back").onclick = () => { if (backs.length) street.back(); else street.leave(); };
+  addEventListener("load", () => { street.title(PLACE.title); PLACE.open(document.getElementById("place"), street); });
+</script>
+
+<!-- THE BUILDING: this is the part that goes on the street. -->
+<script id="building">
+  const PLACE = {
+    id: "drawings",
+    title: "Drawing",
+    _state: null,
+
+    open(box, street) {
+      this.close();
+
+      // Fixed internal canvas size so drawings look identical on every phone
+      const CW = 640;
+      const CH = 800;
+      const MAX_UNDO = 24;
+      const PALETTE = ["#090d1a", "#ef4444", "#fb923c", "#facc15", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#ec4899", "#78350f", "#94a3b8", "#ffffff"];
+      const BRUSHES = [
+        { id: "small", label: "Thin", size: 6 },
+        { id: "med", label: "Med", size: 16 },
+        { id: "big", label: "Thick", size: 32 },
+      ];
+      const COPY_KEY_PREFIX = "drawings:copy:";
+
+      const state = {
+        alive: true,
+        box,
+        street,
+        root: null,
+        screen: "gallery", // "gallery" | "paper" | "view"
+        tab: "mine", // "mine" | "shared"
+        mine: [],
+        shared: [],
+        active: null, // drawing metadata when editing
+        isNew: false,
+        saveTimer: null,
+        saving: false,
+        dirty: false,
+        hasPosted: false,
+        isBlank: true,
+        deleted: false,
+        statusText: "",
+        gen: 0,
+        // Paper state
+        tool: "brush", // "brush" | "eraser" | "fill"
+        color: "#ef4444",
+        brushIdx: 1,
+        canvas: null,
+        ctx: null,
+        undoStack: [],
+        redoStack: [],
+        activePointerId: null,
+        lastPt: null,
+        lastSavedRev: 0,
+        currentRev: 0,
+        phoneFullWarned: false,
+      };
+      this._state = state;
+
+      box.innerHTML = "";
+      const root = document.createElement("div");
+      root.id = "place-drawings";
+      const style = document.createElement("style");
+      style.textContent = `
+        #place-drawings {
+          flex: 1;
+          min-height: 0;
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          background:
+            radial-gradient(circle at 18% 12%, rgba(251, 146, 60, .24), transparent 45%),
+            radial-gradient(circle at 85% 80%, rgba(250, 204, 21, .16), transparent 42%),
+            linear-gradient(180deg, #1b0a04 0%, #431407 55%, #1e1210 100%);
+          border: 2px solid #fb923c;
+          border-radius: 18px 18px 0 0;
+          color: #f8fafc;
+          font: 16px/1.35 system-ui, sans-serif;
+          overflow: hidden;
+          position: relative;
+        }
+        #place-drawings * { box-sizing: border-box; }
+        #place-drawings button {
+          font: 600 16px system-ui, sans-serif;
+          min-height: 48px;
+          min-width: 48px;
+          border-radius: 14px;
+          border: 1.5px solid rgba(255, 255, 255, .2);
+          background: #090d1a;
+          color: #f8fafc;
+          padding: 8px 12px;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+        }
+        #place-drawings button:disabled { opacity: .45; cursor: default; }
+        #place-drawings .dr-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 10px 12px;
+          background: rgba(9, 13, 26, .92);
+          border-bottom: 1.5px solid rgba(251, 146, 60, .45);
+          flex-shrink: 0;
+        }
+        #place-drawings .dr-sign { color: #fb923c; font-weight: 800; text-shadow: 0 0 10px rgba(251, 146, 60, .75); }
+        #place-drawings .dr-new-btn { background: #ea580c; border-color: #fdba74; color: #fff; font-weight: 800; }
+        #place-drawings .dr-tabs {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+          padding: 10px 12px 0;
+          flex-shrink: 0;
+        }
+        #place-drawings .dr-tab.active { background: #fb923c; border-color: #fef08a; color: #090d1a; font-weight: 800; }
+        #place-drawings .dr-body {
+          flex: 1;
+          min-height: 0;
+          overflow-y: auto;
+          overflow-x: hidden;
+          padding: 14px 12px 24px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        #place-drawings .dr-string {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 12px;
+          border-top: 3px dashed rgba(254, 240, 138, .45);
+          padding-top: 14px;
+        }
+        #place-drawings .dr-card {
+          position: relative;
+          background: #fff;
+          color: #0f172a;
+          border-radius: 10px;
+          padding: 8px 8px 10px;
+          border: 2px solid rgba(251, 146, 60, .55);
+          box-shadow: 0 5px 12px rgba(0,0,0,.35);
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          align-items: center;
+          text-align: center;
+        }
+        #place-drawings .dr-clip {
+          position: absolute;
+          top: -12px;
+          width: 14px;
+          height: 18px;
+          border-radius: 4px;
+          background: #fb923c;
+          border: 2px solid #090d1a;
+        }
+        #place-drawings .dr-thumb { width: 100%; aspect-ratio: 4 / 5; object-fit: contain; background: #f8fafc; border-radius: 6px; display: block; }
+        #place-drawings .dr-card-title { font-size: 14px; font-weight: 800; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #place-drawings .dr-badge { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 99px; background: #1e293b; color: #fef08a; }
+        #place-drawings .dr-badge.priv { background: #e2e8f0; color: #334155; }
+        #place-drawings .dr-note { font-size: 13px; color: #fed7aa; text-align: center; padding: 4px 8px; }
+        #place-drawings .state-card {
+          margin: auto 0;
+          padding: 22px 16px;
+          text-align: center;
+          background: rgba(9, 13, 26, .88);
+          border: 2px dashed rgba(251, 146, 60, .6);
+          border-radius: 18px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 12px;
+        }
+        #place-drawings .paper-bar {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          padding: 6px 8px;
+          background: rgba(9, 13, 26, .95);
+          border-bottom: 1px solid rgba(251, 146, 60, .4);
+          flex-shrink: 0;
+          flex-wrap: wrap;
+        }
+        #place-drawings .paper-title-input {
+          flex: 1;
+          min-width: 110px;
+          height: 44px;
+          border-radius: 12px;
+          border: 1.5px solid rgba(251, 146, 60, .6);
+          background: #0f172a;
+          color: #f8fafc;
+          font: 600 16px system-ui, sans-serif;
+          padding: 0 10px;
+        }
+        #place-drawings .paper-status {
+          font-size: 12px;
+          color: #fef08a;
+          padding: 2px 10px;
+          background: rgba(9, 13, 26, .88);
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 8px;
+          flex-shrink: 0;
+        }
+        #place-drawings .canvas-stage {
+          flex: 1;
+          min-height: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 6px;
+          overflow: hidden;
+          touch-action: none;
+          user-select: none;
+          -webkit-user-select: none;
+        }
+        #place-drawings .paper-canvas {
+          background: #fff;
+          border-radius: 10px;
+          box-shadow: 0 6px 22px rgba(0,0,0,.55);
+          max-width: 100%;
+          max-height: 100%;
+          width: auto;
+          height: auto;
+          aspect-ratio: 4 / 5;
+          touch-action: none;
+          display: block;
+        }
+        #place-drawings .toolbar {
+          flex-shrink: 0;
+          background: rgba(9, 13, 26, .97);
+          border-top: 1.5px solid rgba(251, 146, 60, .45);
+          padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        #place-drawings .color-row {
+          display: flex;
+          gap: 5px;
+          overflow-x: auto;
+          padding: 2px;
+        }
+        #place-drawings .swatch {
+          flex: 0 0 38px;
+          width: 38px;
+          height: 38px;
+          min-width: 38px;
+          min-height: 38px;
+          border-radius: 50%;
+          padding: 0;
+          border: 2.5px solid rgba(255, 255, 255, .45);
+        }
+        #place-drawings .swatch.sel { border: 3px solid #fef08a; box-shadow: 0 0 0 2px #090d1a, 0 0 10px #fef08a; transform: scale(1.08); }
+        #place-drawings .tool-row {
+          display: grid;
+          grid-template-columns: repeat(5, 1fr);
+          gap: 5px;
+        }
+        #place-drawings .tool-row button { min-width: 0; min-height: 46px; padding: 4px 2px; font-size: 14px; }
+        #place-drawings .tool-row button.sel { background: #fb923c; border-color: #fef08a; color: #090d1a; font-weight: 800; }
+        #place-drawings .modal-backdrop {
+          position: absolute;
+          inset: 0;
+          background: rgba(5, 9, 20, .86);
+          z-index: 40;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 12px;
+        }
+        #place-drawings .modal-sheet {
+          width: 100%;
+          max-width: 460px;
+          background: #090d1a;
+          border: 2px solid #fb923c;
+          border-radius: 20px;
+          padding: 16px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        #place-drawings .modal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        #place-drawings .modal-actions button { flex: 1; }
+        #place-drawings .danger-btn { background: #7f1d1d; border-color: #f87171; color: #fff; }
+      `;
+      root.appendChild(style);
+      box.appendChild(root);
+      state.root = root;
+
+      function personById(id) { return street.people.find((p) => p.id === id) ?? { displayName: "Someone", avatar: "star" }; }
+      function handleCommonError(res) {
+        if (!state.alive) return true;
+        const code = res?.body?.code;
+        if (code === "NOT_LOGGED_IN" || code === "ACCOUNT_OFF") return true;
+        if (code === "FEATURE_OFF") { street.leave("closed"); return true; }
+        return false;
+      }
+      function clearSaveTimer() { if (state.saveTimer) { clearTimeout(state.saveTimer); state.saveTimer = null; } }
+      function setStatus(txt) {
+        state.statusText = txt;
+        const el = root.querySelector("#dr-status-text");
+        if (el) el.textContent = txt;
+      }
+
+      // Check for an unsaved local copy left after a dead battery or refresh
+      function copyKey(id) { return COPY_KEY_PREFIX + id; }
+      // Drawings the server has never seen. Without this list nobody could find them again.
+      const NEW_LIST = "drawings:new";
+      function newList() { return street.kept(NEW_LIST) ?? []; }
+      function offNewList(id) {
+        const left = newList().filter((x) => x !== id);
+        street.keep(NEW_LIST, left.length ? left : null);
+      }
+
+      function saveLocalCopy() {
+        if (!state.active || !state.canvas) return;
+        try {
+          // Store as compact JPEG to fit street.keep comfortably
+          const dataUrl = state.canvas.toDataURL("image/jpeg", 0.68);
+          const ok = street.keep(copyKey(state.active.id), {
+            id: state.active.id,
+            title: state.active.title,
+            isNew: state.isNew,
+            dataUrl,
+            at: Date.now(),
+          });
+          if (ok && !state.hasPosted && !newList().includes(state.active.id)) street.keep(NEW_LIST, [...newList(), state.active.id]);
+          if (!ok && !state.phoneFullWarned) {
+            state.phoneFullWarned = true;
+            setStatus("⚠️ Phone storage full — drawing is safe on screen!");
+          }
+        } catch {
+          if (!state.phoneFullWarned) {
+            state.phoneFullWarned = true;
+            setStatus("⚠️ Phone storage full — drawing is safe on screen!");
+          }
+        }
+      }
+
+      function clearLocalCopy(id) {
+        if (!id) return;
+        street.keep(copyKey(id), null);
+        offNewList(id);
+      }
+
+      // ---- GALLERY ----
+      function showGallery() {
+        clearSaveTimer();
+        state.gen++;
+        state.screen = "gallery";
+        state.active = null;
+        street.title(PLACE.title);
+
+        root.replaceChildren(style);
+        const head = document.createElement("div");
+        head.className = "dr-head";
+        const sign = document.createElement("span");
+        sign.className = "dr-sign";
+        sign.textContent = "🎨 Art Stand";
+        const newBtn = document.createElement("button");
+        newBtn.type = "button";
+        newBtn.className = "dr-new-btn";
+        newBtn.textContent = "➕ New drawing";
+        newBtn.onclick = () => startNewDrawing();
+        head.append(sign, newBtn);
+
+        const tabs = document.createElement("div");
+        tabs.className = "dr-tabs";
+        const tMine = document.createElement("button");
+        tMine.type = "button";
+        tMine.className = "dr-tab" + (state.tab === "mine" ? " active" : "");
+        tMine.textContent = "🖼️ Yours";
+        tMine.onclick = () => { state.tab = "mine"; renderGallery(); };
+        const tShared = document.createElement("button");
+        tShared.type = "button";
+        tShared.className = "dr-tab" + (state.tab === "shared" ? " active" : "");
+        tShared.textContent = "🌍 Everybody's";
+        tShared.onclick = () => { state.tab = "shared"; renderGallery(); };
+        tabs.append(tMine, tShared);
+
+        const body = document.createElement("div");
+        body.className = "dr-body";
+        body.id = "dr-gallery-body";
+        root.append(head, tabs, body);
+
+        loadGallery();
+      }
+
+      async function loadGallery() {
+        const body = root.querySelector("#dr-gallery-body");
+        if (!body) return;
+        body.innerHTML = "<div class='state-card'><div>🎨</div><div>Loading your drawings…</div></div>";
+        const myGen = state.gen;
+        try {
+          const [mRes, sRes] = await Promise.all([
+            street.ask("GET", "/drawings"),
+            street.ask("GET", "/drawings/shared"),
+          ]);
+          if (!state.alive || state.gen !== myGen || state.screen !== "gallery") return;
+          if (handleCommonError(mRes) || handleCommonError(sRes)) return;
+          if (!mRes.body?.ok) {
+            body.innerHTML = "";
+            const c = document.createElement("div");
+            c.className = "state-card";
+            c.innerHTML = "<div>📡</div><div>Couldn't load drawings.</div>";
+            const r = document.createElement("button");
+            r.type = "button";
+            r.textContent = "🔄 Try again";
+            r.onclick = loadGallery;
+            c.appendChild(r);
+            body.appendChild(c);
+            return;
+          }
+          state.mine = mRes.body.drawings ?? [];
+          state.shared = sRes.body?.drawings ?? [];
+          renderGallery();
+        } catch {
+          if (!state.alive || state.gen !== myGen || state.screen !== "gallery") return;
+          body.innerHTML = "";
+          const c = document.createElement("div");
+          c.className = "state-card";
+          const txt = document.createElement("div");
+          txt.textContent = "No signal right now. You can still start a new drawing!";
+          const r = document.createElement("button");
+          r.type = "button";
+          r.textContent = "🔄 Try again";
+          r.onclick = loadGallery;
+          c.append(txt, r);
+          renderGallery();
+          body.prepend(c);
+        }
+      }
+
+      function renderGallery() {
+        root.querySelectorAll(".dr-tab").forEach((b, i) => {
+          b.classList.toggle("active", (i === 0 && state.tab === "mine") || (i === 1 && state.tab === "shared"));
+        });
+        const body = root.querySelector("#dr-gallery-body");
+        if (!body) return;
+        body.innerHTML = "";
+
+        const note = document.createElement("div");
+        note.className = "dr-note";
+        note.textContent = state.tab === "mine"
+          ? "New drawings are private on the site until you share them."
+          : "Shared drawings from the whole family.";
+        body.appendChild(note);
+
+        const waiting = state.tab !== "mine" ? [] : newList()
+          .filter((id) => !state.mine.some((d) => d.id === id))
+          .map((id) => street.kept(copyKey(id))).filter((c) => c?.dataUrl)
+          .map((c) => ({ id: c.id, accountId: street.me.id, title: c.title, isShared: false, updatedAt: c.at, copy: c.dataUrl }));
+        const list = state.tab === "mine" ? [...waiting, ...state.mine] : state.shared;
+        if (!list.length) {
+          const card = document.createElement("div");
+          card.className = "state-card";
+          const em = document.createElement("div");
+          em.style.fontSize = "38px";
+          em.textContent = "🖌️";
+          const txt = document.createElement("div");
+          txt.textContent = state.tab === "mine"
+            ? "No drawings yet! Tap New drawing to paint something."
+            : "Nobody has shared a drawing yet.";
+          card.append(em, txt);
+          body.appendChild(card);
+          return;
+        }
+
+        const grid = document.createElement("div");
+        grid.className = "dr-string";
+        for (const d of list) {
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "dr-card";
+          const clip = document.createElement("div");
+          clip.className = "dr-clip";
+          const img = document.createElement("img");
+          img.className = "dr-thumb";
+          img.alt = d.title;
+          img.src = d.copy || street.link("/drawings/" + encodeURIComponent(d.id) + "/picture?v=" + encodeURIComponent(d.updatedAt || 0));
+          const title = document.createElement("div");
+          title.className = "dr-card-title";
+          title.textContent = d.title;
+          const badge = document.createElement("div");
+          badge.className = "dr-badge" + (d.isShared ? "" : " priv");
+          badge.textContent = d.copy ? "📱 On this phone" : d.accountId === street.me.id
+            ? (d.isShared ? "Shared" : "Private")
+            : personById(d.accountId).displayName;
+          card.append(clip, img, title, badge);
+          card.onclick = () => {
+            if (d.copy) openPaper(d, true);
+            else if (d.accountId === street.me.id) openPaper(d, false);
+            else openViewer(d);
+          };
+          grid.appendChild(card);
+        }
+        body.appendChild(grid);
+      }
+
+      function openViewer(d) {
+        state.gen++;
+        state.screen = "view";
+        street.deeper(() => { if (state.alive) showGallery(); });
+        street.title(d.title);
+        root.replaceChildren(style);
+        const head = document.createElement("div");
+        head.className = "dr-head";
+        const who = document.createElement("span");
+        who.textContent = "By " + personById(d.accountId).displayName;
+        head.appendChild(who);
+        const stage = document.createElement("div");
+        stage.className = "canvas-stage";
+        const img = document.createElement("img");
+        img.className = "paper-canvas";
+        img.alt = d.title;
+        img.src = street.link("/drawings/" + encodeURIComponent(d.id) + "/picture?v=" + encodeURIComponent(d.updatedAt || 0));
+        stage.appendChild(img);
+        root.append(head, stage);
+      }
+
+      // ---- PAPER (Part 5 + Part 6) ----
+      function startNewDrawing() {
+        const nextNum = state.mine.length + newList().length + 1;
+        const d = { id: street.newId(), accountId: street.me.id, title: "Drawing " + nextNum, isShared: false, createdAt: Date.now(), updatedAt: Date.now() };
+        openPaper(d, true);
+      }
+
+      function openPaper(drawing, isNew) {
+        clearSaveTimer();
+        state.gen++;
+        state.screen = "paper";
+        state.active = { ...drawing };
+        state.isNew = isNew;
+        state.hasPosted = !isNew;
+        state.dirty = false;
+        state.isBlank = isNew;
+        state.deleted = false;
+        state.saving = false;
+        state.undoStack = [];
+        state.redoStack = [];
+        state.activePointerId = null;
+        state.lastPt = null;
+        state.currentRev = 0;
+        state.lastSavedRev = 0;
+        state.phoneFullWarned = false;
+
+        state.loading = false;
+        street.deeper(async () => {
+          if (!state.alive) return;
+          clearSaveTimer();
+          // Let the save that's going finish before another drawing takes its place.
+          while (state.saving && state.alive) await new Promise((r) => setTimeout(r, 60));
+          if (!state.alive) return;
+          if (!state.deleted && !state.isBlank && state.dirty) {
+            await saveNow();
+          }
+          if (state.alive) showGallery();
+        });
+        street.title(drawing.title);
+
+        root.replaceChildren(style);
+
+        const topBar = document.createElement("div");
+        topBar.className = "paper-bar";
+        const titleInput = document.createElement("input");
+        titleInput.type = "text";
+        titleInput.className = "paper-title-input";
+        titleInput.maxLength = 80;
+        titleInput.value = drawing.title;
+        titleInput.placeholder = "Title";
+        titleInput.onchange = async () => {
+          const t = titleInput.value.trim().slice(0, 80);
+          if (!t) { titleInput.value = state.active.title; return; }
+          state.active.title = t;
+          street.title(t);
+          if (state.hasPosted && !state.deleted) {
+            try {
+              const res = await street.ask("PATCH", "/drawings/" + encodeURIComponent(state.active.id), { title: t });
+              if (state.alive && res.body?.ok && res.body.drawing?.id === state.active?.id) state.active = res.body.drawing;
+            } catch { setStatus("Title will save when online"); }
+          }
+        };
+
+        const shareBtn = document.createElement("button");
+        shareBtn.type = "button";
+        shareBtn.style.cssText = "min-height:44px;padding:6px 10px;font-size:14px;";
+        function updateShareBtn() {
+          shareBtn.textContent = state.active.isShared ? "🌍 Shared" : "🔒 Private";
+        }
+        updateShareBtn();
+        shareBtn.onclick = () => {
+          if (!state.hasPosted) {
+            setStatus("Draw something first so it saves before sharing.");
+            return;
+          }
+          const want = !state.active.isShared;
+          openConfirm(
+            want ? "Share with the family?" : "Make private again?",
+            want
+              ? "Everybody in the family will see this in Everybody's."
+              : "This takes it down from rooms and the board.",
+            want ? "🌍 Share it" : "🔒 Make private",
+            async () => {
+              try {
+                const res = await street.ask("PATCH", "/drawings/" + encodeURIComponent(state.active.id), { isShared: want });
+                if (!state.alive) return;
+                if (handleCommonError(res)) return;
+                if (res.body?.ok && res.body.drawing) {
+                  state.active = res.body.drawing;
+                  updateShareBtn();
+                  setStatus(want ? "Shared with the family!" : "Now private on the site.");
+                }
+              } catch { setStatus("No signal — couldn't update sharing."); }
+            }
+          );
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.style.cssText = "min-height:44px;min-width:44px;padding:6px 10px;font-size:14px;";
+        delBtn.setAttribute("aria-label", "Delete drawing");
+        delBtn.textContent = "🗑️";
+        delBtn.onclick = () => {
+          openConfirm(
+            "Delete this drawing?",
+            "It will be gone from your drawings, rooms, and the board.",
+            "🗑️ Delete",
+            async () => {
+              // Stop saving FIRST so a late save doesn't resurrect it
+              state.deleted = true;
+              state.dirty = false;
+              clearSaveTimer();
+              while (state.saving) await new Promise((r) => setTimeout(r, 80));
+              if (state.hasPosted) {
+                try {
+                  const res = await street.ask("DELETE", "/drawings/" + encodeURIComponent(state.active.id));
+                  if (handleCommonError(res)) return;
+                  if (!res.body?.ok && res.body?.code !== "NOT_FOUND") throw new Error("NOT_DELETED");
+                } catch {
+                  state.deleted = false; // still here, so it can be drawn on and saved
+                  setStatus("Couldn't delete it yet. Try again.");
+                  return;
+                }
+              }
+              clearLocalCopy(state.active.id);
+              street.back();
+            }
+          );
+        };
+
+        topBar.append(titleInput, shareBtn, delBtn);
+
+        const statusBar = document.createElement("div");
+        statusBar.className = "paper-status";
+        const statusText = document.createElement("span");
+        statusText.id = "dr-status-text";
+        statusText.textContent = isNew ? "Private on the site" : "Loading drawing…";
+        const saveNowBtn = document.createElement("button");
+        saveNowBtn.type = "button";
+        saveNowBtn.textContent = "💾 Save";
+        saveNowBtn.style.cssText = "min-height:32px;min-width:0;padding:2px 8px;font-size:12px;";
+        saveNowBtn.onclick = () => saveNow();
+        statusBar.append(statusText, saveNowBtn);
+
+        const stage = document.createElement("div");
+        stage.className = "canvas-stage";
+        const canvas = document.createElement("canvas");
+        canvas.className = "paper-canvas";
+        canvas.width = CW;
+        canvas.height = CH;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, CW, CH);
+        state.canvas = canvas;
+        state.ctx = ctx;
+        stage.appendChild(canvas);
+
+        // Toolbar
+        const toolbar = document.createElement("div");
+        toolbar.className = "toolbar";
+
+        const colorRow = document.createElement("div");
+        colorRow.className = "color-row";
+        PALETTE.forEach((col) => {
+          const sw = document.createElement("button");
+          sw.type = "button";
+          sw.className = "swatch" + (state.color === col ? " sel" : "");
+          sw.style.background = col;
+          sw.setAttribute("aria-label", "Color " + col);
+          sw.onclick = () => {
+            state.color = col;
+            if (state.tool === "eraser") state.tool = "brush";
+            refreshTools();
+          };
+          colorRow.appendChild(sw);
+        });
+
+        const toolRow = document.createElement("div");
+        toolRow.className = "tool-row";
+
+        const brushBtn = document.createElement("button");
+        brushBtn.type = "button";
+        const sizeBtn = document.createElement("button");
+        sizeBtn.type = "button";
+        const fillBtn = document.createElement("button");
+        fillBtn.type = "button";
+        const eraseBtn = document.createElement("button");
+        eraseBtn.type = "button";
+        const clearBtn = document.createElement("button");
+        clearBtn.type = "button";
+
+        const undoBtn = document.createElement("button");
+        undoBtn.type = "button";
+        const redoBtn = document.createElement("button");
+        redoBtn.type = "button";
+
+        brushBtn.textContent = "🖌️ Draw";
+        brushBtn.onclick = () => { state.tool = "brush"; refreshTools(); };
+        sizeBtn.onclick = () => { state.brushIdx = (state.brushIdx + 1) % BRUSHES.length; refreshTools(); };
+        fillBtn.textContent = "🪣 Fill";
+        fillBtn.onclick = () => { state.tool = "fill"; refreshTools(); };
+        eraseBtn.textContent = "🧽 Erase";
+        eraseBtn.onclick = () => { state.tool = "eraser"; refreshTools(); };
+        clearBtn.textContent = "🧹 Clear";
+        clearBtn.onclick = () => {
+          openConfirm("Start over?", "You can still tap Undo to bring it back.", "🧹 Clear", () => {
+            pushUndo();
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, CW, CH);
+            markChanged();
+          });
+        };
+
+        undoBtn.textContent = "↩️ Undo";
+        undoBtn.onclick = () => {
+          if (!state.undoStack.length) return;
+          state.redoStack.push(ctx.getImageData(0, 0, CW, CH));
+          const img = state.undoStack.pop();
+          ctx.putImageData(img, 0, 0);
+          markChanged();
+          refreshTools();
+        };
+
+        redoBtn.textContent = "↪️ Redo";
+        redoBtn.onclick = () => {
+          if (!state.redoStack.length) return;
+          state.undoStack.push(ctx.getImageData(0, 0, CW, CH));
+          const img = state.redoStack.pop();
+          ctx.putImageData(img, 0, 0);
+          markChanged();
+          refreshTools();
+        };
+
+        function refreshTools() {
+          brushBtn.classList.toggle("sel", state.tool === "brush");
+          fillBtn.classList.toggle("sel", state.tool === "fill");
+          eraseBtn.classList.toggle("sel", state.tool === "eraser");
+          sizeBtn.textContent = "● " + BRUSHES[state.brushIdx].label;
+          undoBtn.disabled = !state.undoStack.length;
+          redoBtn.disabled = !state.redoStack.length;
+          colorRow.querySelectorAll(".swatch").forEach((sw, i) => {
+            sw.classList.toggle("sel", PALETTE[i] === state.color);
+          });
+        }
+
+        const utilRow = document.createElement("div");
+        utilRow.className = "tool-row";
+        utilRow.style.gridTemplateColumns = "1fr 1fr 1fr";
+        utilRow.append(undoBtn, redoBtn, clearBtn);
+
+        toolRow.append(brushBtn, sizeBtn, fillBtn, eraseBtn, sizeBtn);
+        // Clean 4-button row + 3-button row
+        toolRow.innerHTML = "";
+        toolRow.style.gridTemplateColumns = "repeat(4, 1fr)";
+        toolRow.append(brushBtn, sizeBtn, fillBtn, eraseBtn);
+
+        toolbar.append(colorRow, toolRow, utilRow);
+        root.append(topBar, statusBar, stage, toolbar);
+        refreshTools();
+
+        function pushUndo() {
+          state.undoStack.push(ctx.getImageData(0, 0, CW, CH));
+          if (state.undoStack.length > MAX_UNDO) state.undoStack.shift();
+          state.redoStack = [];
+          refreshTools();
+        }
+
+        function markChanged() {
+          state.isBlank = false;
+          state.dirty = true;
+          state.currentRev++;
+          saveLocalCopy();
+          clearSaveTimer();
+          state.saveTimer = setTimeout(() => { saveNow(); }, 2600);
+          setStatus("Unsaved changes…");
+        }
+
+        function canvasPoint(e) {
+          const rect = canvas.getBoundingClientRect();
+          return {
+            x: Math.max(0, Math.min(CW - 1, (e.clientX - rect.left) * (CW / rect.width))),
+            y: Math.max(0, Math.min(CH - 1, (e.clientY - rect.top) * (CH / rect.height))),
+          };
+        }
+
+        // Tolerance-based flood fill so anti-aliased lines stop the fill without freezing
+        function floodFill(startX, startY, hex) {
+          const x0 = Math.round(startX);
+          const y0 = Math.round(startY);
+          const img = ctx.getImageData(0, 0, CW, CH);
+          const data = img.data;
+          const idx0 = (y0 * CW + x0) * 4;
+          const tr = data[idx0], tg = data[idx0 + 1], tb = data[idx0 + 2];
+          const fr = parseInt(hex.slice(1, 3), 16);
+          const fg = parseInt(hex.slice(3, 5), 16);
+          const fb = parseInt(hex.slice(5, 7), 16);
+          if (Math.abs(tr - fr) < 10 && Math.abs(tg - fg) < 10 && Math.abs(tb - fb) < 10) return;
+
+          const tol = 42;
+          const visited = new Uint8Array(CW * CH);
+          const stack = [x0, y0];
+          let steps = 0;
+          const maxSteps = CW * CH;
+          while (stack.length && steps < maxSteps) {
+            const y = stack.pop();
+            const x = stack.pop();
+            const p = y * CW + x;
+            if (x < 0 || x >= CW || y < 0 || y >= CH || visited[p]) continue;
+            const i = p * 4;
+            const dr = data[i] - tr, dg = data[i + 1] - tg, db = data[i + 2] - tb;
+            if (Math.abs(dr) > tol || Math.abs(dg) > tol || Math.abs(db) > tol) continue;
+            visited[p] = 1;
+            data[i] = fr;
+            data[i + 1] = fg;
+            data[i + 2] = fb;
+            data[i + 3] = 255;
+            steps++;
+            stack.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1);
+          }
+          ctx.putImageData(img, 0, 0);
+        }
+
+        // One-finger pointer lock: ignore palms / extra fingers
+        canvas.addEventListener("pointerdown", (e) => {
+          if (state.loading || state.activePointerId !== null) return;
+          if (e.pointerType === "touch" && !e.isPrimary) return;
+          e.preventDefault();
+          canvas.setPointerCapture?.(e.pointerId);
+          state.activePointerId = e.pointerId;
+          const pt = canvasPoint(e);
+          pushUndo();
+          if (state.tool === "fill") {
+            floodFill(pt.x, pt.y, state.color);
+            markChanged();
+            state.activePointerId = null;
+            return;
+          }
+          state.lastPt = pt;
+          clearSaveTimer(); // saves when the finger lifts
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = state.tool === "eraser" ? "#ffffff" : state.color;
+          ctx.lineWidth = BRUSHES[state.brushIdx].size;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y);
+          ctx.lineTo(pt.x + 0.01, pt.y);
+          ctx.stroke();
+        });
+
+        canvas.addEventListener("pointermove", (e) => {
+          if (e.pointerId !== state.activePointerId || !state.lastPt) return;
+          e.preventDefault();
+          const pt = canvasPoint(e);
+          ctx.beginPath();
+          ctx.moveTo(state.lastPt.x, state.lastPt.y);
+          ctx.lineTo(pt.x, pt.y);
+          ctx.stroke();
+          state.lastPt = pt;
+        });
+
+        function endStroke(e) {
+          if (e.pointerId !== state.activePointerId) return;
+          state.activePointerId = null;
+          state.lastPt = null;
+          markChanged();
+        }
+        canvas.addEventListener("pointerup", endStroke);
+        canvas.addEventListener("pointercancel", endStroke);
+
+        // Load existing picture or local recovery copy
+        const localCopy = street.kept(copyKey(drawing.id));
+        if (localCopy && localCopy.dataUrl) {
+          const im = new Image();
+          im.onload = () => {
+            if (!state.alive || state.canvas !== canvas) return;
+            ctx.drawImage(im, 0, 0, CW, CH);
+            state.loading = false;
+            markChanged();
+            setStatus("Got your unsaved drawing back!");
+          };
+          state.loading = true;
+          im.onerror = () => { state.loading = false; };
+          im.src = localCopy.dataUrl;
+        } else if (!isNew) {
+          // No drawing until the picture is really here, or the save would wipe the old one.
+          state.loading = true;
+          const im = new Image();
+          im.onload = () => {
+            if (!state.alive || state.canvas !== canvas) return;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, CW, CH);
+            ctx.drawImage(im, 0, 0, CW, CH);
+            state.isBlank = false;
+            state.loading = false;
+            setStatus(drawing.isShared ? "Shared drawing" : "Private on the site");
+          };
+          let tries = 0;
+          const loadIt = () => {
+            im.src = street.link("/drawings/" + encodeURIComponent(drawing.id) + "/picture?v=" + encodeURIComponent(drawing.updatedAt || 0) + (tries ? "&try=" + tries : ""));
+          };
+          im.onerror = () => {
+            if (!state.alive || state.canvas !== canvas) return;
+            const again = document.createElement("button");
+            again.type = "button";
+            again.textContent = "🔄 Couldn't load it. Try again";
+            again.onclick = () => { again.remove(); tries++; loadIt(); };
+            stage.appendChild(again);
+            stage.style.position = "relative";
+            again.style.position = "absolute";
+          };
+          loadIt();
+        }
+      }
+
+      async function saveNow() {
+        if (!state.alive || state.deleted || state.isBlank || !state.dirty || state.saving || !state.canvas || !state.active) return;
+        state.saving = true;
+        let wait = 8000; // slow down when it isn't getting through
+        const myGen = state.gen;
+        const revAtStart = state.currentRev;
+        const drawingId = state.active.id;
+        const title = state.active.title;
+        setStatus("Saving…");
+        try {
+          const blob = await new Promise((resolve) => state.canvas.toBlob(resolve, "image/png"));
+          if (!blob || state.deleted || !state.alive) return;
+          let res;
+          if (!state.hasPosted) {
+            res = await street.send("POST", "/drawings?id=" + encodeURIComponent(drawingId) + "&title=" + encodeURIComponent(title), blob);
+          } else {
+            res = await street.send("PUT", "/drawings/" + encodeURIComponent(drawingId) + "/picture", blob);
+          }
+          if (res.body?.ok && state.alive && state.gen === myGen) state.hasPosted = true; // so a delete knows it's there
+          if (!state.alive || state.deleted || state.gen !== myGen) return;
+          if (handleCommonError(res)) return;
+          if (res.body?.ok && res.body.drawing) {
+            wait = 400;
+            state.isNew = false;
+            offNewList(drawingId);
+            const titleNow = state.active.title;
+            state.active = res.body.drawing;
+            if (titleNow !== res.body.drawing.title) {
+              // They renamed it while it was saving
+              state.active.title = titleNow;
+              street.ask("PATCH", "/drawings/" + encodeURIComponent(drawingId), { title: titleNow }).catch(() => {});
+            }
+            state.lastSavedRev = revAtStart;
+            if (state.currentRev === revAtStart) {
+              state.dirty = false;
+              clearLocalCopy(drawingId);
+              setStatus("Saved ✓");
+            }
+          } else {
+            setStatus(res.body?.message || "Not saved — kept on phone");
+          }
+        } catch {
+          if (!state.alive) return;
+          setStatus("No signal — kept on phone");
+        } finally {
+          state.saving = false;
+          // If they kept drawing while this save was in flight, save the newer version right after
+          if (state.alive && state.gen === myGen && state.screen === "paper" && state.activePointerId === null && !state.deleted && state.dirty && state.currentRev > state.lastSavedRev) {
+            clearSaveTimer();
+            state.saveTimer = setTimeout(() => { saveNow(); }, wait);
+          }
+        }
+      }
+
+      function openConfirm(title, desc, yesLabel, onYes) {
+        const old = root.querySelector("#dr-modal");
+        if (old) old.remove();
+        const bd = document.createElement("div");
+        bd.className = "modal-backdrop";
+        bd.id = "dr-modal";
+        bd.onclick = (e) => { if (e.target === bd) bd.remove(); };
+        const sh = document.createElement("div");
+        sh.className = "modal-sheet";
+        const t = document.createElement("div");
+        t.style.cssText = "font-size:18px;font-weight:800;color:#fef08a;";
+        t.textContent = title;
+        const p = document.createElement("div");
+        p.textContent = desc;
+        const row = document.createElement("div");
+        row.className = "modal-actions";
+        const y = document.createElement("button");
+        y.type = "button";
+        y.className = "danger-btn";
+        y.textContent = yesLabel;
+        y.onclick = () => { bd.remove(); onYes(); };
+        const n = document.createElement("button");
+        n.type = "button";
+        n.textContent = "Cancel";
+        n.onclick = () => bd.remove();
+        row.append(y, n);
+        sh.append(t, p, row);
+        bd.appendChild(sh);
+        root.appendChild(bd);
+      }
+
+      showGallery();
+    },
+
+    close() {
+      if (!this._state) return;
+      this._state.alive = false;
+      this._state.gen++;
+      if (this._state.saveTimer) { clearTimeout(this._state.saveTimer); this._state.saveTimer = null; }
+      if (this._state.box) this._state.box.innerHTML = "";
+      this._state = null;
+    },
+  };
+</script>
+</body>
+</html>

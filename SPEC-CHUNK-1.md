@@ -234,7 +234,7 @@ The street is dark navy (`#050914` at the top to `#19243d` at the bottom) with n
 
 **Inside a glowing red phone booth.** `id: "chat"`
 
-**First screen:** the family chat on top, then one row for each other person who isn't paused, with their picture, name, last message, and a dot if it's new. A private chat that isn't started yet still shows. Tapping it starts it.
+**First screen:** the family chat on top, then one row for each other person (Part 1 says exactly who), with their picture, name, last message, and a dot if it's new. A private chat that isn't started yet still shows. Tapping it starts it.
 
 **A chat:** bubbles in each person's color, with their picture. Newest at the bottom. A box to type in and a big send button. The 6 year old can send just an emoji from a row of big ones. Hold or tap a message to react, or to delete it.
 
@@ -271,8 +271,8 @@ The street is dark navy (`#050914` at the top to `#19243d` at the bottom) with n
 
 ## Part 1: Chat list and talking
 
-GOGGLES:
-LENS:
+GOGGLES: UI & Spatial Interaction Engineering
+LENS: Boundary & State Validation
 
 **Build:** the first screen, opening a chat, starting a private one, bubbles, the text box, the big emoji row, sending, checking every 4 seconds, and the dots.
 
@@ -281,6 +281,61 @@ LENS:
 | Nothing | `GET /chat`, `POST /chat/with/:person`, messages (newest and `after`), send, read, `/notices` | One place in the code that sends messages and one that puts them in the list by `id`. Part 2 builds on both. |
 
 **Done when:** you can open every chat, send words or one emoji, and see a pretend answer show up by itself. What you typed is still there after going back.
+
+**Put later, not here:** reactions, hiding, older messages, the "New message" button, and Try again are Part 2.
+
+### What tapping does
+
+| They tap | What happens |
+|---|---|
+| Family chat | Opens it |
+| Somebody with a chat already | Opens it with the chat's `id` from the list. Don't use `POST /chat/with` here: it's refused if they're paused, and the old messages wouldn't open. |
+| Somebody without one yet | `POST /chat/with/:person`, then opens it. A second tap while it's opening does nothing. |
+| Send | The bubble shows right away as sending, then sent. The box empties. A second tap sends nothing. |
+| A big emoji | Sends just that emoji. Words already in the box stay there. |
+| Back | Chat goes to the list. The list goes to the street. |
+
+### Who's on the list
+
+| Who | On the list? | Can they write? |
+|---|---|---|
+| Family chat | Always first | Yes |
+| Somebody not paused | Yes, even with no messages yet | Yes, unless the server says `CANNOT_CHAT` |
+| Paused, and there's an old chat | Yes, marked as away | No. Read only. |
+| Paused, and no chat | No | |
+| Themselves | No | |
+| Two kids' private chat, when it's the parent looking | No, and nothing hints that it exists | |
+
+- Show only what `GET /chat` and `street.people` give. The parent does see their own private chats.
+- Nothing tells you ahead of time that somebody has Chat turned off. You find out from `CANNOT_CHAT`.
+
+### Edges to hold
+
+| Edge | What should happen |
+|---|---|
+| 360 px wide | No sideways scrolling, in the list or a chat |
+| One long word with no spaces, or a long web address | Wraps inside the bubble |
+| A long name | Shortened with "..." in the list, never pushing the dot off |
+| Phone keyboard open | The text box and Send stay above it, and the newest message still shows |
+| Notch and bottom bar | Nothing hides under them |
+| A long message in the box | The box grows to about 4 lines, then scrolls inside |
+| Only spaces | Send does nothing |
+| 1,000 characters | Stop there. An emoji like 😂 counts as one: `[...text].length`. |
+| New lines | Kept |
+| `<b>hi</b>` | Shows exactly like that |
+| No messages yet | Something inviting, with the emoji row ready |
+| 50 messages | Opens at the newest one |
+
+### Coming and going
+
+- An answer for a chat they already left must not show up in the one they're in now.
+- One check at a time. If the last one hasn't come back, skip a turn.
+- Words in the box are kept for each chat separately.
+- If sending fails, the bubble says "not sent" and stays on the phone. The button to try again comes in Part 2.
+
+### Pretend people to include
+
+The usual four, plus one paused person with an old chat and one paused person without. The Test button can also switch who you are between Kid 1 and the parent, so you can see that the parent's list doesn't have the kids' chat.
 
 ## Part 2: The rest of Chat
 
@@ -493,7 +548,7 @@ LENS:
 - Buying something they already own gives 409 `ALREADY_OWNED` and takes no coins. After a double tap, treat it as bought.
 - Free things already say `isOwned: true`. Prices are 0, 25, 50, 100 and 250.
 - The same thing can be in the room more than once.
-- The server takes any `size` above 0, and even an `x` or `y` past the edge. So keep things inside the room yourself, and pick a smallest and biggest that look right.
+- **The phone holds the edges, not the server.** It takes any `size` above 0, and even an `x` or `y` past the edge. Keep each whole thing inside the room when it's placed, moved or made bigger, and pick a smallest and biggest that look right. If a saved one is already past the edge, show it at the edge so it can still be tapped.
 
 ## Part 7: The room and decorating
 

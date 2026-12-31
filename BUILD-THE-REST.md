@@ -584,7 +584,7 @@ Not tried yet, because it needs the real account: steps 4 and 5.
 
 Not fixed yet.
 
-- **My Room:** decorations should drag around with a finger any time, not only by tapping where they go.
+- **My Room:** once a decoration is in the room, press and hold it, slide it anywhere, and let go to leave it there. No tapping where it goes.
 - **My Room:** pulling down on a decoration refreshes the whole page. Dragging must never do that. Check the other buildings for it too.
 
 ---

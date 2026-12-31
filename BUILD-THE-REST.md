@@ -554,15 +554,27 @@ In Parent stuff, on a computer with Chrome or Edge. On a phone, just say "Do thi
 
 Claude does this one, and only when the parent says so.
 
-1. Put every building on the street and turn off the pretend people.
-2. Try the whole thing on a practice copy, with all the back end tests.
-3. Add what Cloudflare needs: the site's files, the database, the file storage, and the emulator's files.
-4. **The parent** makes the Cloudflare account and types in the secrets: `PIN_SECRET`, `PRIVATE_SECRET`, `SETUP_CODE`, `RECOVERY_CODE`. The first two go in a password manager. If `PRIVATE_SECRET` is lost, every journal is gone.
-5. Set `FAMILY_TIME_ZONE`, so coins start over at midnight at home.
-6. Make the repo private.
-7. Merge to `main`. That's the only thing that builds.
-8. Run setup, then try everything once on a real iPhone and a real Android.
+**Ready now, with nothing online:** the pages and the back end run as one site, and `wrangler.jsonc` has the Cloudflare setup. `workers_dev` and `preview_urls` are both `false`, so the site has no address even if somebody deploys it.
+
+**Has to be true first**
+
+1. Real games run well on each kid's phone, and the real arcade is built.
+2. The kids have tried the practice copy on their phones (`README.md`).
+3. The repo is private. No real names, PINs, songs, photos or games go in before that, and they never go in the repo.
+
+**Then, in this order**
+
+1. **The parent** makes the Cloudflare account, turns on R2, and makes an empty Worker named `family-site`.
+2. **The parent** types four secrets into that Worker: `PIN_SECRET`, `PRIVATE_SECRET`, `SETUP_CODE`, `RECOVERY_CODE`. The first two go in a password manager. If `PRIVATE_SECRET` is lost, every journal is gone.
+3. **The parent** adds the plain setting `FAMILY_TIME_ZONE`, so coins start over at midnight at home. Without it, midnight is UTC.
+4. Connect the repo with `main` as the only branch that builds. The deploy command is `npm run deploy`. It puts up the site, then sets up the database.
+5. Merge to `main` with the site still switched off. Check that the database and file storage were made.
+6. Change `workers_dev` to `true` and merge again. **This is the moment it's online.**
+7. Run First day right away, so nobody else can.
+8. Try everything once on a real iPhone and a real Android.
 9. Make a backup, and try putting it into an empty copy.
+
+Not tried yet, because it needs the real account: steps 4 and 5.
 
 **Finished when:** all three kids can log in on their own phones, talk, draw, play a game against each other, and nobody had to ask how.
 

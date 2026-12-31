@@ -3,6 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1026" />
+  <meta name="apple-mobile-web-app-title" content="Our Street" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <title>Our Street</title>
   <style id="street-css">
     :root {
@@ -602,7 +608,7 @@
        0. MODE TOGGLE & SAFE STORAGE
        ============================================================ */
     // Pretend people and pretend buildings: only when the file is opened by itself, or with ?pretend
-    const USE_MOCK = location.protocol === "file:" || new URLSearchParams(location.search).has("pretend");
+    const USE_MOCK = location.protocol === "file:" || (location.hostname === "localhost" && new URLSearchParams(location.search).has("pretend"));
     const API_BASE = "";
     const LS_DEVICE = "ourstreet_deviceId_v1";
     const LS_TOKEN = "ourstreet_token_v1";

@@ -9,6 +9,22 @@ A small private website for one family. The back end is built, and so are the sc
 - Open `web/index.html` straight from a folder to try it with pretend data. Pretend PINs: 0042 for Kid 1, 1234 for everybody else. Any building file opens by itself too.
 - The arcade plays a pretend test game for now. A real emulator still has to be added.
 
+## The practice copy
+
+The whole site with pretend people, on your own Wi-Fi. Nothing goes online, and it's all erased when you stop it.
+
+```
+npm install
+npm run try            # only this device
+npm run try -- wifi    # phones on the same Wi-Fi too
+```
+
+It prints the address to open and the PINs. Works in Termux. Don't put real photos or names in it.
+
+## Going online
+
+It isn't online. `wrangler.jsonc` is the setup, with the on switch off. The order is Step 14 in `BUILD-THE-REST.md`.
+
 ## Run the checks
 
 Needs Node 22.5 or newer. Works in Termux.

@@ -7,6 +7,8 @@
     "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
+    "try": "npm run build && node tools/try.mjs",
+    "deploy": "npx --yes wrangler@4.177.0 deploy && npx --yes wrangler@4.177.0 d1 migrations apply DB --remote",
     "pack": "node tools/pack.mjs"
   },
   "devDependencies": {

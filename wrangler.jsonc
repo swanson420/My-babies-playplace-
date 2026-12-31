@@ -1,0 +1,24 @@
+{
+  // How Cloudflare runs the site. Nothing here is secret, and nothing here puts it online by itself.
+  "$schema": "https://unpkg.com/wrangler@4.177.0/config-schema.json",
+  "name": "family-site",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+
+  // THE ON SWITCH. While both are false the site has no address, even if it's deployed.
+  // Going live means changing workers_dev to true. preview_urls stays false for good.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Cloudflare hands out web/ itself. Any other address goes to the back end.
+  "assets": { "directory": "./web" },
+
+  "d1_databases": [{ "binding": "DB", "database_name": "family-site", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FILES_BUCKET", "bucket_name": "family-site-files" }],
+
+  // The parent types these into Cloudflare. A deploy stops if one is missing.
+  "secrets": { "required": ["PIN_SECRET", "PRIVATE_SECRET", "SETUP_CODE", "RECOVERY_CODE"] },
+
+  // FAMILY_TIME_ZONE is typed into Cloudflare too. This keeps a deploy from erasing it.
+  "keep_vars": true
+}

@@ -50,7 +50,7 @@ How the pieces fit. Everything here was checked on the real server.
 | Thing | Who can see it | Who can change it | Who can remove it |
 |---|---|---|---|
 | Family chat message | Everybody with Chat on | Nobody | Anybody, but only from their own view |
-| Private chat | The two people in it. Not the parent. | Nobody | Same as above |
+| Private chat | Only the two people in it. The parent can't see the kids' ones. | Nobody | Same as above |
 | Board post | Everybody with Board on | Nobody | Whoever wrote it, or the parent |
 | Reaction | Everybody who sees the message or post | Whoever put it there | Same |
 | Drawing | Only whoever drew it, until it's shared | Whoever drew it | Whoever drew it |
@@ -493,7 +493,7 @@ LENS:
 - Buying something they already own gives 409 `ALREADY_OWNED` and takes no coins. After a double tap, treat it as bought.
 - Free things already say `isOwned: true`. Prices are 0, 25, 50, 100 and 250.
 - The same thing can be in the room more than once.
-- The server takes any `size` above 0, so pick a smallest and biggest that look right.
+- The server takes any `size` above 0, and even an `x` or `y` past the edge. So keep things inside the room yourself, and pick a smallest and biggest that look right.
 
 ## Part 7: The room and decorating
 

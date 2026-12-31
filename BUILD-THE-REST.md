@@ -580,6 +580,15 @@ Not tried yet, because it needs the real account: steps 4 and 5.
 
 ---
 
+# From trying it on a phone
+
+Not fixed yet.
+
+- **My Room:** decorations should drag around with a finger any time, not only by tapping where they go.
+- **My Room:** pulling down on a decoration refreshes the whole page. Dragging must never do that. Check the other buildings for it too.
+
+---
+
 # On the back end list
 
 Written up in `DECISIONS.md`, not built. The screens work without them.

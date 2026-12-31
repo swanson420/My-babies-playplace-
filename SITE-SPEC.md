@@ -615,7 +615,12 @@ LENS:
 ```
 
 - `x` and `y` go from 0 to 1 across the room or page, so it looks the same on every phone. `size` 1 is normal. A higher `order` is in front.
-- **Draw these 12.** `art` says which. Walls: `wall-sky`, `wall-meadow`, `wall-stripes`, `wall-ocean`, `wall-space`, `wall-castle`. Things: `dec-plant`, `dec-poster` (a star poster), `dec-rug`, `dec-lamp` (a paper lantern), `dec-bookshelf`, `dec-telescope`. If you don't know the `art`, show a plain box with the name.
+- **Draw these 15.** `art` says which. Walls: `wall-sky`, `wall-meadow`, `wall-stripes`, `wall-ocean`, `wall-space`, `wall-castle`. Things: `dec-plant`, `dec-poster` (a star poster), `dec-rug`, `dec-lamp` (a paper lantern), `dec-bookshelf`, `dec-telescope`, `dec-lights`, `dec-shelf`, `dec-tv`. If you don't know the `art`, show a plain box with the name.
+- **The kids asked for the last three:**
+  - `dec-lights`: a string of little lights in different colors that twinkle slowly, not all at once. No fast flashing. They hang across the top of the room nicely, so let them get as wide as the room.
+  - `dec-shelf`: a plain wall shelf with an empty top. Other things can sit on it just by being placed there, in front of it.
+  - `dec-tv`: a TV that's on, with a simple moving picture you draw. No sound and no real videos.
+  - Lights and the TV hold still if the phone is set to reduce motion, and stop in `close()`. They still have to look like lights and a TV when they're still.
 - Everybody starts in a `sky` room with `wall-sky`. The other colors are the 8 in "Colors" above.
 - Kids start with 50 coins. `NOT_ENOUGH_COINS`: show how many more they need, and "Play games to earn coins".
 - Most in a room: 60 things and 12 posters. Most on a sticker page: 100.
@@ -637,7 +642,7 @@ LENS:
 GOGGLES:
 LENS:
 
-**Build:** your room, all 12 pieces of art, placing, moving, resizing, bringing to the front and putting away, the wall, the color, and saving.
+**Build:** your room, all 15 pieces of art, placing, moving, resizing, bringing to the front and putting away, the wall, the color, and saving.
 
 | Needs | Talks to | Leaves for later |
 |---|---|---|
@@ -648,6 +653,7 @@ LENS:
 - Something small behind something big still has to be reachable.
 - Changes save a moment after they stop. The last one wins.
 - At 60 things, say the room is full before they try.
+- A room full of twinkling lights and TVs can't make the phone slow.
 - A color or `art` you don't know shows something plain, never a blank room.
 
 **Done when:** a 6 year old can put a plant in the room without help, and it's still there after closing and opening.
@@ -685,7 +691,7 @@ LENS:
 
 **Easy to miss:**
 - Things marked `isForSale: false` that they own still work in the room. They just aren't in the shop.
-- An item with a picture (`hasPicture`) uses it. The first 12 use the drawn `art`.
+- An item with a picture (`hasPicture`) uses it. The 15 built-in ones use the drawn `art`.
 - Not enough coins isn't an error. Show how many more.
 - After changing their picture or color, call `street.meChanged(account)`.
 

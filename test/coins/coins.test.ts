@@ -20,7 +20,7 @@ describe('coins and shop', () => {
 
     const shop = await send('kid1', 'GET /coins/items');
     assert.equal(shop.status, 200);
-    assert.equal(shop.items.length, 12);
+    assert.equal(shop.items.length, 15);
     assert.equal(shop.items.filter((i: { price: number; isOwned: boolean }) => i.price === 0 && i.isOwned).length, 6);
   });
 

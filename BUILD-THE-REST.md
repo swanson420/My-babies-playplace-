@@ -237,7 +237,12 @@ These are from the plan and your decisions, not new ones.
 ```
 
 - `x` and `y` go from 0 to 1 across the room or page, so it looks the same on every phone. `size` 1 is normal. A higher `order` is in front.
-- **Draw these 12.** `art` says which. Walls: `wall-sky`, `wall-meadow`, `wall-stripes`, `wall-ocean`, `wall-space`, `wall-castle`. Things: `dec-plant`, `dec-poster` (a star poster), `dec-rug`, `dec-lamp` (a paper lantern), `dec-bookshelf`, `dec-telescope`. If you don't know the `art`, show a plain box with the name.
+- **Draw these 15.** `art` says which. Walls: `wall-sky`, `wall-meadow`, `wall-stripes`, `wall-ocean`, `wall-space`, `wall-castle`. Things: `dec-plant`, `dec-poster` (a star poster), `dec-rug`, `dec-lamp` (a paper lantern), `dec-bookshelf`, `dec-telescope`, `dec-lights`, `dec-shelf`, `dec-tv`. If you don't know the `art`, show a plain box with the name.
+- **The kids asked for the last three:**
+  - `dec-lights`: a string of little lights in different colors that twinkle slowly, not all at once. No fast flashing. They hang across the top of the room nicely, so let them get as wide as the room.
+  - `dec-shelf`: a plain wall shelf with an empty top. Other things can sit on it just by being placed there, in front of it.
+  - `dec-tv`: a TV that's on, with a simple moving picture you draw. No sound and no real videos.
+  - Lights and the TV hold still if the phone is set to reduce motion, and stop in `close()`. They still have to look like lights and a TV when they're still.
 - Everybody starts in a `sky` room with `wall-sky`. The other colors are the 8 from the street.
 - Kids start with 50 coins. `NOT_ENOUGH_COINS`: show how many more they need, and "Play games to earn coins".
 - Most in a room: 60 things and 12 posters. Most on a sticker page: 100.

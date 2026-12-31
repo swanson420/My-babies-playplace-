@@ -44,9 +44,11 @@ createServer(async (req, res) => {
 }).listen(port, wifi ? '0.0.0.0' : '127.0.0.1', () => {
   console.log(`\nPractice site is on. Stop it with Ctrl+C.\n\n  This device:  http://localhost:${port}`);
   if (wifi) {
-    for (const net of Object.values(networkInterfaces()).flat()) {
-      if (net.family === 'IPv4' && !net.internal) console.log(`  Same Wi-Fi:   http://${net.address}:${port}`);
-    }
+    const home = Object.values(networkInterfaces())
+      .flat()
+      .filter((net) => net.family === 'IPv4' && /^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(net.address));
+    for (const net of home) console.log(`  Same Wi-Fi:   http://${net.address}:${port}`);
+    if (!home.length) console.log("  Same Wi-Fi:   no home Wi-Fi address found. Turn Wi-Fi on, then start this again.");
   }
   console.log('\n  PINs: admin 1234, kid1 1111, kid2 2222, kid3 3333\n');
 });

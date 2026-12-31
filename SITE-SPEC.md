@@ -26,7 +26,7 @@ A private website for one family is already running behind the scenes, and its h
 - Go in order, 1 to 29, one part at a time. Pick GOGGLES and a LENS for each part where they're blank.
 - A part is finished when its "Done when" is true. Then go to the next one.
 - Each building is one HTML file. Parts add to that building's file and keep what already works.
-- Give back the whole file every time, never just the changes.
+- Give back the whole file every time, never just the changes. A real `.html` file to download is best.
 - At the end of a building, say what works, what you didn't try, and anything you had to guess. That building can go to Claude while you start the next one.
 - In a new chat, you'll get this file plus the building's HTML so far.
 - **The loop is finished** when all 12 files are done. Going online isn't part of this.
@@ -271,6 +271,7 @@ The street is dark navy (`#050914` at the top to `#19243d` at the bottom) with n
 | `red` | `#dc2626` | `#7f1d1d` | `#f87171` | `#fee2e2` |
 | `teal` | `#0d9488` | `#134e4a` | `#2dd4bf` | `#ccfbf1` |
 | `yellow` | `#ca8a04` | `#713f12` | `#facc15` | `#fef9c3` |
+| `sky` (rooms only) | `#0284c7` | `#0c4a6e` | `#7dd3fc` | `#e0f2fe` |
 
 **Pictures people can pick:** `fox`, `owl`, `panda`, `lion`, `dragon`, `unicorn`, `rocket`, `star`, `cat`, `bear`, `frog`. `street.face("fox")` gives the emoji. People's ids are things like `kid_4ca0dc89...`, so never work anything out from an id. Use `role` and `displayName`.
 
@@ -621,7 +622,7 @@ LENS:
   - `dec-shelf`: a plain wall shelf with an empty top. Other things can sit on it just by being placed there, in front of it.
   - `dec-tv`: a TV that's on, with a simple moving picture you draw. No sound and no real videos.
   - Lights and the TV hold still if the phone is set to reduce motion, and stop in `close()`. They still have to look like lights and a TV when they're still.
-- Everybody starts in a `sky` room with `wall-sky`. The other colors are the 8 in "Colors" above.
+- Everybody starts in a `sky` room with `wall-sky`. A room can be `sky` or any of the 8 people's colors, so the color picker shows 9. `sky` is only for rooms, never for a person's own color.
 - Everybody starts with 1,000 coins, which is enough for everything built in. They can still run out once the parent adds more. `NOT_ENOUGH_COINS`: show how many more they need, and "Play games to earn coins".
 - Most in a room: 60 things and 12 posters. Most on a sticker page: 100.
 - **Stickers:** star, heart, rainbow, sun, moon, flower, puppy, kitten, butterfly, dinosaur, car, pizza. Save those words.

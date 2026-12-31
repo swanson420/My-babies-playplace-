@@ -243,7 +243,7 @@ These are from the plan and your decisions, not new ones.
   - `dec-shelf`: a plain wall shelf with an empty top. Other things can sit on it just by being placed there, in front of it.
   - `dec-tv`: a TV that's on, with a simple moving picture you draw. No sound and no real videos.
   - Lights and the TV hold still if the phone is set to reduce motion, and stop in `close()`. They still have to look like lights and a TV when they're still.
-- Everybody starts in a `sky` room with `wall-sky`. The other colors are the 8 from the street.
+- Everybody starts in a `sky` room with `wall-sky`. The other colors are the 8 from the street. `sky` is walls `#0284c7`, roof `#0c4a6e`, neon `#7dd3fc`, pale `#e0f2fe`.
 - Everybody starts with 1,000 coins, which is enough for everything built in. They can still run out once the parent adds more. `NOT_ENOUGH_COINS`: show how many more they need, and "Play games to earn coins".
 - Most in a room: 60 things and 12 posters. Most on a sticker page: 100.
 - **Stickers:** star, heart, rainbow, sun, moon, flower, puppy, kitten, butterfly, dinosaur, car, pizza. Save those words.

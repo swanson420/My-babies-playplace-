@@ -37,13 +37,13 @@ it("SWITCHES 3: replaying a winning tap after it's off, then on again", async ()
   assert.equal((await flip(f, 'admin', false)).status, 200);
   const off = await move(f, 'kid1', 'g', 7, { col: 0 });
   assert.deepEqual([off.status, off.code], [403, 'FEATURE_OFF']);
-  assert.equal(await bal(f, 'kid1'), 50);
+  assert.equal(await bal(f, 'kid1'), 1000);
   assert.deepEqual(sorted(await Promise.all([1, 2, 3].map(() => flip(f, 'admin', true)))), [200, 200, 200]);
   assert.equal((await move(f, 'kid1', 'g', 7, { col: 0 })).status, 200);
-  assert.equal(await bal(f, 'kid1'), 65);
+  assert.equal(await bal(f, 'kid1'), 1015);
   assert.equal((await flip(f, 'admin', false)).status, 200);
   assert.equal((await move(f, 'kid1', 'g', 7, { col: 0 })).status, 403);
   assert.equal((await flip(f, 'admin', true)).status, 200);
   assert.equal((await move(f, 'kid1', 'g', 7, { col: 0 })).status, 200);
-  assert.equal(await bal(f, 'kid1'), 65);
+  assert.equal(await bal(f, 'kid1'), 1015);
 });

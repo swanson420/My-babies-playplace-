@@ -622,7 +622,7 @@ LENS:
   - `dec-tv`: a TV that's on, with a simple moving picture you draw. No sound and no real videos.
   - Lights and the TV hold still if the phone is set to reduce motion, and stop in `close()`. They still have to look like lights and a TV when they're still.
 - Everybody starts in a `sky` room with `wall-sky`. The other colors are the 8 in "Colors" above.
-- Kids start with 50 coins. `NOT_ENOUGH_COINS`: show how many more they need, and "Play games to earn coins".
+- Everybody starts with 1,000 coins, which is enough for everything built in. They can still run out once the parent adds more. `NOT_ENOUGH_COINS`: show how many more they need, and "Play games to earn coins".
 - Most in a room: 60 things and 12 posters. Most on a sticker page: 100.
 - **Stickers:** star, heart, rainbow, sun, moon, flower, puppy, kitten, butterfly, dinosaur, car, pizza. Save those words.
 - **Stickers go by the Drawing switch.** If `street.features.drawings` is off, leave out the Stickers button and drawing posters.

@@ -1,3 +1,4 @@
+import { STARTING_COINS } from '../../src/coins/settings.js';
 import worker from '../../src/worker.js';
 import type { SiteEnv } from '../../src/worker.js';
 import { createTestEnv } from './site.js';
@@ -33,4 +34,14 @@ export async function createFamily() {
     tokens[accountId] = (await send(null, 'POST /accounts/login', { accountId, pin, deviceId: accountId })).token;
   }
   return { env, send, fetchAs };
+}
+
+/** Spends an account down to exactly `coins`, for tests about not having enough. */
+export async function leaveCoins(env: SiteEnv, accountId: string, coins: number): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO coin_ledger (id, account_id, amount, source, day_key, created_at)
+     VALUES (?, ?, ?, 'buy:test-spend', '2000-01-01', 0)`
+  )
+    .bind(`spend-${accountId}`, accountId, coins - STARTING_COINS)
+    .run();
 }

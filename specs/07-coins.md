@@ -9,11 +9,11 @@ There's no switch for coins. Buying and the shop need the `'rooms'` feature, bec
 ## How it works
 
 **Coins**
-- Everyone starts with 50.
+- Everyone starts with 1,000.
 - They can earn up to 100 a day. A payment that goes past that pays what's left.
 - Nobody can go below 0, and nothing takes coins except buying.
 - Keep a list of every payment and purchase, and add it up for the balance. Don't store the balance too, or the two can disagree.
-- Put the 50, the 100, and the game payments' daily limit in one small `settings.ts`.
+- Put the 1,000, the 100, and the game payments' daily limit in one small `settings.ts`.
 - "A day" starts at midnight for the family. Add an optional setting, `FAMILY_TIME_ZONE`, such as `America/New_York`. Without it, use `UTC`.
 
 **Items**

@@ -1,6 +1,6 @@
 /** Coin rules and family-day helpers. Keep all tuning constants here. */
 
-export const STARTING_COINS = 50;
+export const STARTING_COINS = 1000;
 export const MAX_COINS_PER_DAY = 100;
 export const GAME_COINS_PER_DAY = 100;
 

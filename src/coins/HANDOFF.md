@@ -9,7 +9,7 @@ Import only from `../coins/index.js` — never from internal files.
 * **`CoinsEnv`**: `FilesEnv & SwitchesEnv & TimeZoneEnv` (optional `FAMILY_TIME_ZONE?: string`).
 * **`planCredit(env, { accountId, amount, source })`**: Returns `{ statements }` to include in the caller's `env.DB.batch([...])`. Trimmed `(accountId, source)` never pays twice. Caps automatically at `MAX_COINS_PER_DAY` (100) overall, and `GAME_COINS_PER_DAY` (100) for `game:` sources. Rejects `buy:` sources.
 * **`getEarned(env, accountId, source)`**: Returns what was actually paid for `(accountId, source)`. Call after the batch.
-* **`getBalance(env, accountId)`**: Returns `STARTING_COINS` (50) plus the sum of `coin_ledger` for `accountId`.
+* **`getBalance(env, accountId)`**: Returns `STARTING_COINS` (1000) plus the sum of `coin_ledger` for `accountId`.
 * **`listOwnedItems(env, accountId)`**: Returns every item the account can use, including free ones: `{ id, name, kind, art, hasPicture }`. `kind` is `'wallpaper'` or `'decoration'`.
 * **`handleCoinsRequest(request, env)`**: Worker handler mounted under `/coins` in `src/worker.ts`, wrapped in `serve`.
 * **`coinsBackup`**: `tableBackup` list ordered `shop_items`, `coin_ledger`, `owned_items`.
@@ -22,7 +22,7 @@ Import only from `../coins/index.js` — never from internal files.
 | `FILES_BUCKET` | Yes | R2 bucket for parent-added item pictures (via `FilesEnv`) |
 | `FAMILY_TIME_ZONE` | No | IANA time zone for daily coin reset (e.g. `America/New_York`). Defaults to `UTC`. |
 
-Constants live in `src/coins/settings.ts`: `STARTING_COINS = 50`, `MAX_COINS_PER_DAY = 100`, `GAME_COINS_PER_DAY = 100`.
+Constants live in `src/coins/settings.ts`: `STARTING_COINS = 1000`, `MAX_COINS_PER_DAY = 100`, `GAME_COINS_PER_DAY = 100`.
 
 ## Routes
 

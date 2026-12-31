@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { getBalance, getEarned, listOwnedItems, planCredit } from '../../src/coins/index.js';
-import { createFamily } from '../shared/family.js';
+import { createFamily, leaveCoins } from '../shared/family.js';
 
 describe('coins and shop', () => {
   afterEach(() => {
     mock.timers.reset();
   });
 
-  it('starts everyone with 50 coins and lists built-in items', async () => {
+  it('starts everyone with 1000 coins and lists built-in items', async () => {
     const { send } = await createFamily();
 
     const me = await send('kid1', 'GET /coins/me');
     assert.equal(me.status, 200);
     assert.equal(me.ok, true);
-    assert.equal(me.balance, 50);
+    assert.equal(me.balance, 1000);
     assert.equal(me.earnedToday, 0);
     assert.equal(me.mostPerDay, 100);
 
@@ -25,9 +25,10 @@ describe('coins and shop', () => {
   });
 
   it('allows only one of two simultaneous purchases with coins for one', async () => {
-    const { send } = await createFamily();
+    const { env, send } = await createFamily();
 
-    // Kid1 starts with 50 coins; both items cost 50.
+    // Kid1 has 50 coins left; both items cost 50.
+    await leaveCoins(env, 'kid1', 50);
     const [buyA, buyB] = await Promise.all([
       send('kid1', 'POST /coins/items/wall-space/buy'),
       send('kid1', 'POST /coins/items/dec-bookshelf/buy'),
@@ -51,10 +52,10 @@ describe('coins and shop', () => {
     await env.DB.batch([...plan1.statements, ...plan2.statements]);
 
     assert.equal(await getEarned(env, 'kid1', 'game:match-1'), 20);
-    assert.equal(await getBalance(env, 'kid1'), 70);
+    assert.equal(await getBalance(env, 'kid1'), 1020);
 
     const me = await send('kid1', 'GET /coins/me');
-    assert.equal(me.balance, 70);
+    assert.equal(me.balance, 1020);
     assert.equal(me.earnedToday, 20);
   });
 
@@ -70,7 +71,7 @@ describe('coins and shop', () => {
     assert.equal(await getEarned(env, 'kid1', 'game:c'), 0);
 
     const me = await send('kid1', 'GET /coins/me');
-    assert.equal(me.balance, 150);
+    assert.equal(me.balance, 1100);
     assert.equal(me.earnedToday, 100);
   });
 
@@ -90,7 +91,7 @@ describe('coins and shop', () => {
 
     await env.DB.batch(planCredit(env, { accountId: 'kid1', amount: 25, source: 'game:day2' }).statements);
     assert.equal(await getEarned(env, 'kid1', 'game:day2'), 25);
-    assert.equal((await send('kid1', 'GET /coins/me')).balance, 175);
+    assert.equal((await send('kid1', 'GET /coins/me')).balance, 1125);
   });
 
   it('keeps an item owned after the parent takes it out of the shop', async () => {
@@ -98,7 +99,7 @@ describe('coins and shop', () => {
 
     const buy = await send('kid1', 'POST /coins/items/wall-ocean/buy');
     assert.equal(buy.status, 200);
-    assert.equal(buy.balance, 25);
+    assert.equal(buy.balance, 975);
 
     const hide = await send('admin', 'PATCH /coins/items/wall-ocean', { isForSale: false });
     assert.equal(hide.status, 200);
@@ -150,7 +151,7 @@ describe('coins and shop', () => {
 
     const shown = await fetchAs('kid1', 'GET /coins/items/dino/picture');
     assert.deepEqual(new Uint8Array(await shown.arrayBuffer()), picture);
-    assert.equal((await send('kid1', 'POST /coins/items/dino/buy')).balance, 10);
+    assert.equal((await send('kid1', 'POST /coins/items/dino/buy')).balance, 960);
     assert.equal((await send('kid1', 'PATCH /coins/items/dino', { price: 0 })).code, 'ADMIN_ONLY');
     assert.equal((await send('admin', 'PATCH /coins/items/dino', { price: 1001 })).code, 'INVALID_ITEM');
 

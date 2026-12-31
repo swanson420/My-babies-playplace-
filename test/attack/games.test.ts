@@ -62,12 +62,12 @@ it('GAMES 3: cashing in a finished game twice, or winning one that just got ende
   done();
   assert.deepEqual(sorted(r), [200, 200, 200, 200, 200]);
   assert.equal((await f.send('kid2', 'POST /games/pay/end')).status, 409);
-  assert.deepEqual([await bal(f, 'kid1'), await bal(f, 'kid2')], [65, 60]);
+  assert.deepEqual([await bal(f, 'kid1'), await bal(f, 'kid2')], [1015, 1010]);
   assert.equal((await all(f, "SELECT * FROM coin_ledger WHERE source='game:pay'")).length, 2);
   const ran = justBeforeSave(f, async () => assert.equal((await f.send('kid2', 'POST /games/late/end')).status, 200));
   const w = await move(f, 'kid1', 'late', 7, { col: 0 });
   ran();
   assert.deepEqual([w.status, w.code], [409, 'GAME_OVER']);
   assert.equal((await f.send('kid1', 'GET /games/late')).game.status, 'ended');
-  assert.deepEqual([await bal(f, 'kid1'), await bal(f, 'kid2')], [65, 60]);
+  assert.deepEqual([await bal(f, 'kid1'), await bal(f, 'kid2')], [1015, 1010]);
 });

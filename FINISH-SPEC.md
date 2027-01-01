@@ -122,7 +122,7 @@ LENS:
 
 **File:** `chat.html`
 
-**Build:** in the **family chat only**, the parent gets a second choice next to Delete: "Remove for everybody". It asks first. Everybody else sees what they see now.
+**Build:** in the **family chat only**, the parent gets a second choice next to "Hide message": "Remove for everybody". It asks first. Everybody else sees what they see now.
 
 | Do | Ask | Get back |
 |---|---|---|
@@ -132,11 +132,11 @@ LENS:
 **Easy to miss:**
 - **A message with `isRemoved` has nothing else in it.** No sender, no words. Take it off the screen before trying to draw it, and don't leave a blank bubble.
 - It can come back for a message this phone never had. Ignore it.
-- If somebody is holding that message to react or delete, close that menu.
+- If somebody is holding that message to react or hide it, close that menu.
 - The chat list shows the next newest message instead.
 - `NOT_FOUND` means it's already gone. Treat it as done.
 - `ADMIN_ONLY` means a kid tried. Never show the button to a kid.
-- The normal Delete still only hides it for the person who tapped it. The words have to make the difference clear: "Hide it for me" and "Remove for everybody".
+- "Hide message" stays the way it is. It only hides it for the person who tapped it. The two have to sound different, so nobody taps the wrong one.
 - Private chats never show it, not even to the parent.
 
 **Done when:** the parent removes a message and it disappears from a kid's open chat without them doing anything, and from the chat list.
@@ -264,7 +264,7 @@ Tried here with EmulatorJS 4.2.3, both cores, and tiny blank games, on a compute
 
 Button numbers: B 0, Y 1, Select 2, Start 3, Up 4, Down 5, Left 6, Right 7, A 8, X 9, L 10, R 11.
 
-It goes in `web/emulator/` with its license files, and only the two cores we use. It runs in its own frame, and ▶️ Play is **inside** the frame, so iPhones allow the sound.
+It goes in `web/emulator/` with its license files, and only the two cores we use. The practice copy (`tools/try.mjs`) also has to learn to hand out its file types. It runs in its own frame, and ▶️ Play is **inside** the frame, so iPhones allow the sound.
 
 **Done when:** on each kid's phone, a real game plays with sound, saves, keeps going on another phone, and stops when they leave. Two kids sharing one phone never see each other's saves.
 

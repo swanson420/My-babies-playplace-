@@ -287,6 +287,54 @@ const PLACE = (() => {
     return String(name || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Untitled";
   }
 
+  // "Cave_Runner (USA) [!].gba" becomes "Cave Runner"
+  function gameTitle(name) {
+    const t = titleFromName(name);
+    return (t.replace(/\s*[([][^)\]]*[)\]]/g, "").trim() || t).slice(0, 80).trim();
+  }
+
+  // The games in a picked file: the file itself, or whatever is inside a zip.
+  async function gamesIn(file) {
+    const GAME = /\.(sfc|smc|gba)$/i, MOST = 40 * 1024 * 1024;
+    const no = (why) => Object.assign(new Error(why), { forParent: why });
+    if (GAME.test(file.name)) {
+      if (!file.size) throw no("that file is empty.");
+      if (file.size > MOST) throw no("that's over 40 MB.");
+      return [file];
+    }
+    if (/\.(7z|rar)$/i.test(file.name)) throw no("the site can't open that kind. Unzip it on your phone first, then pick the game inside.");
+    if (!/\.zip$/i.test(file.name)) throw no("that isn't an SNES or GBA game.");
+    if (file.size > 200 * 1024 * 1024) throw no("that zip is too big. Unzip it first, then pick the games inside.");
+
+    const buf = await file.arrayBuffer(), v = new DataView(buf);
+    let end = buf.byteLength - 22; // the zip's list of files is at the end
+    while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+    if (end < 0) throw no("that zip is broken. Try downloading it again.");
+    const games = [];
+    let at = v.getUint32(end + 16, true);
+    for (let n = v.getUint16(end + 10, true); n > 0; n--) {
+      const nameLen = v.getUint16(at + 28, true);
+      const name = new TextDecoder().decode(new Uint8Array(buf, at + 46, nameLen)).split(/[\\/]/).pop();
+      const locked = v.getUint16(at + 8, true) & 1, how = v.getUint16(at + 10, true);
+      const packed = v.getUint32(at + 20, true), size = v.getUint32(at + 24, true), start = v.getUint32(at + 42, true);
+      at += 46 + nameLen + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+      if (!GAME.test(name) || name.startsWith("._")) continue;
+      if (locked) throw no("that zip has a password.");
+      if (size > MOST) throw no("the game inside is over 40 MB.");
+      if (how !== 0 && how !== 8) throw no("the site can't open that zip. Unzip it first, then pick the game inside.");
+      const from = start + 30 + v.getUint16(start + 26, true) + v.getUint16(start + 28, true);
+      let data = new Blob([new Uint8Array(buf, from, packed)]);
+      if (how === 8) {
+        if (typeof DecompressionStream === "undefined") throw no("this phone can't open zips here. Unzip it first, then pick the game inside.");
+        data = await new Response(data.stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob();
+      }
+      if (!size || data.size !== size) throw no("that zip is broken. Try downloading it again.");
+      games.push(new File([data], name));
+    }
+    if (!games.length) throw no("there's no SNES or GBA game in that zip.");
+    return games;
+  }
+
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -653,23 +701,25 @@ const PLACE = (() => {
 
     // Arcade uploader
     const gc = el("div", "card");
-    gc.appendChild(el("h3", "", "Add Arcade Game (.sfc/.smc/.gba, max 40 MB)"));
+    gc.appendChild(el("h3", "", "Add Arcade Games"));
+    gc.appendChild(el("div", "small", "SNES (.sfc, .smc) or GBA (.gba), or a .zip with one inside. 40 MB at most each."));
     const gFile = document.createElement("input");
     gFile.type = "file";
-    gFile.accept = ".sfc,.smc,.gba";
+    gFile.multiple = true; // no accept: phones gray out file types they don't know
     gFile.className = "input";
-    gFile.onchange = () => {
-      const f = (gFile.files || [])[0];
-      if (f) {
-        const m = f.name.match(/\.(sfc|smc|gba)$/i);
-        if (!m || f.size > 40 * 1024 * 1024) {
-          setMsg(f.name + ": must be .sfc, .smc, or .gba and 40 MB or less.", "bad");
-        } else {
-          ui.uploadQueue.push({ id: s.newId(), kind: "game", file: f, title: titleFromName(f.name), console: m[1].toLowerCase() === "gba" ? "gba" : "snes", status: "waiting", error: "" });
-        }
+    gFile.onchange = async () => {
+      const picked = Array.from(gFile.files || []);
+      const bad = [];
+      if (picked.length) setMsg("Getting them ready…");
+      for (const f of picked) {
+        try {
+          for (const g of await gamesIn(f)) {
+            ui.uploadQueue.push({ id: s.newId(), kind: "game", file: g, title: gameTitle(g.name), console: /\.gba$/i.test(g.name) ? "gba" : "snes", status: "waiting", error: "" });
+          }
+        } catch (e) { bad.push(f.name + ": " + (e.forParent || "couldn't read that file.")); }
       }
       gFile.value = "";
-      render();
+      setMsg(bad.join(" "), "bad");
     };
     gc.appendChild(gFile);
     wrap.appendChild(gc);

@@ -15,7 +15,21 @@ Give the builder this file and the 5 building files it changes: `rooms.html`, `g
 | 34. Just a mood | `journals.html` | Save a journal page with only a mood | Your yes or no |
 | 35. Arcade, ready for real games | `arcade.html` | Everything around the game | After real games run well on the kids' phones |
 
-Cross out any part you don't want. Nothing else depends on 32, 33, 34 or 35.
+Cross out 32, 33 or 34 if you don't want them. Nothing else needs them. 35 has to be done before going online, because Step 14 waits for the real arcade.
+
+**What waits for what**
+
+```
+30 ─▶ 31                                        same file, same code
+32, 33, 34 ─▶ Claude's server side ─▶ on the site together
+Your phone try ─▶ 35 ─▶ real emulator in the practice copy ─▶ kids' phones ─▶ online
+```
+
+**Your phone try:** open the EmulatorJS demo page on each kid's phone, and play one Super Nintendo game and one Game Boy Advance game from that phone. Does it run smoothly, is there sound, and do two buttons work at once?
+
+**Already done, so nobody builds it again:** adding games in Parent stuff. It takes `.sfc`, `.smc`, `.gba`, or a `.zip` with them inside, 40 MB at most for each game. The zip gets opened on the phone. Only the game is sent, so the Arcade, the emulator and the backup never see a zip.
+
+If an older file here says something different, this one is right.
 
 ---
 
@@ -174,6 +188,7 @@ LENS:
 
 | Piece | What it does |
 |---|---|
+| `game` | The game from the shelf: `id`, `title`, `console`. The machine gets the game file by itself, from `/arcade/games/:id/file`. |
 | `box` | An empty element. The machine puts its own screen in it. |
 | `battery` | A Blob of the game's own save, or `null`. **It goes in before the game starts, never after.** Real games only look for it when they turn on. |
 | `tell.ready()` | It's loaded and waiting for a tap |
@@ -237,34 +252,45 @@ In `web/index.html`, turn off pull to refresh inside buildings with `overscroll-
 
 ## 2. The server side of Parts 32, 33 and 34
 
+**33 and 34 can't go on the site before this.** Tried on the server as it is now: "Remove for everybody" says it worked, but the kids still see the message. A mood with no words is refused. 32 is safe either way.
+
 Only the ones the parent keeps. The details are in `DECISIONS.md`, A, B and C.
 
-- **32:** save who ended it, send `endedBy`, and give the other players a dot. Needs a new migration.
-- **33:** `?for=everyone`, the parent only, the family chat only. Phones that already have it get `isRemoved`. Update `specs/06-chat.md`. May need a migration.
-- **34:** accept words, a mood, or both.
-- The backup has to include anything new, and an older backup still has to load.
+- **32:** save who ended it, send `endedBy`, and give the other players a dot. Needs a new migration, starting at `0017`.
+- **33:** `?for=everyone`, the parent only, the family chat only. Phones that already have it get `isRemoved`. Update `specs/06-chat.md`. Needs a migration: the row has to stay so phones can be told, but the words get erased, and the table doesn't allow empty words.
+- **34:** accept words, a mood, or both. No migration, because the whole page is sealed as one piece.
+- **Backup:** every new column gets added to that module's `backup.ts`, or it's left out without a word. New columns have to allow `null`, because that's what an older backup puts there.
 
 ## 3. The real emulator
 
-**Only after real games run well on each kid's phone.** One SNES game and one GBA game: does it run smoothly, is there sound, and do two buttons work at once? If one phone can't do it, Arcade gets turned off for that person and the rest keep it.
+**Only after the phone try at the top of this file goes well.** If one phone can't do it, Arcade gets turned off for that person and the rest keep it.
+
+**In this order:**
+
+1. Put the emulator in `web/emulator/`, and its rules in `web/_headers`.
+2. Teach the practice copy (`tools/try.mjs`) its file types (`.css`, `.json`, `.data`), and to use `web/_headers`. It ignores that file now, so the practice copy wouldn't block other sites the way the real one does.
+3. Put it inside `createMachine`, from Part 35.
+4. Try it on the kids' phones in the practice copy. The parent adds the two games again each time, because it forgets everything when it stops.
+5. Only then is the arcade done, and Step 14 can start.
 
 Tried here with EmulatorJS 4.2.3, both cores, and tiny blank games, on a computer's Chromium. **Not tried:** a real game or a real phone.
 
 | What happened | So |
 |---|---|
 | Both cores start, take button presses, pause, save and load | The plan works |
-| Our game addresses don't end in `.sfc` or `.gba`, and it picks by the ending | Get the file first, and hand it over as a `File` with the right ending |
+| Our game addresses don't end in `.sfc` or `.gba`, and it picks by the ending | Get the file first, and hand it over as a `File`: `.sfc` when `console` is `snes`, `.gba` when it's `gba`. The shelf doesn't say what the file was called, and `.smc` games go in as `.sfc`. |
 | A GBA game that reads its save when it turns on missed one loaded after starting | Put the save in `/data/saves/mGBA/` or `/data/saves/Snes9x/` on `saveDatabaseLoaded`, before the game starts |
 | Before a GBA game first touches its save, asking for it gives 128 KB of nothing | Never send a `battery` that's blank. Only send one that changed. |
-| It keeps its own copy of the save on the phone, by the game's name. The next person to play that name gets it. | Put the person's id in the name, and always start from the server's save, or empty if there isn't one |
+| It keeps its own copy of the save on the phone, by the game's name. The next person to play that name gets it. | Name it with the person's id and the game's `id`, never the title. Two games can have the same title, and titles can be changed. Always start from the server's save, or empty if there isn't one |
 | If a core is missing it tries somebody else's site, and on `localhost` it checks there for updates | The frame gets a Content-Security-Policy that only allows our site. Tried, and it blocked them. |
+| It also starts, plays and saves over plain `http` at a home Wi-Fi address | The practice copy is good enough for trying it on phones |
 | Its own menu opens over the game | Hide it. Ours is the only menu. |
 | The npm package has no `emulator.min.js`. It works anyway, after looking for it and missing. | Build the small version, or turn on its plain-files setting |
 | Snapshots were 823 KB for SNES and 430 KB for GBA | That's why Part 35 squeezes them |
 
 Button numbers: B 0, Y 1, Select 2, Start 3, Up 4, Down 5, Left 6, Right 7, A 8, X 9, L 10, R 11.
 
-It goes in `web/emulator/` with its license files, and only the two cores we use. The practice copy (`tools/try.mjs`) also has to learn to hand out its file types. It runs in its own frame, and ▶️ Play is **inside** the frame, so iPhones allow the sound.
+It goes in `web/emulator/` with its license files, and only the two cores we use. It runs in its own frame, and ▶️ Play is **inside** the frame, so iPhones allow the sound.
 
 **Done when:** on each kid's phone, a real game plays with sound, saves, keeps going on another phone, and stops when they leave. Two kids sharing one phone never see each other's saves.
 

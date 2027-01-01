@@ -1,5 +1,7 @@
 # The whole site
 
+**These 12 buildings are built.** What's left is in `FINISH-SPEC.md`, and where the two disagree, that one is right.
+
 This file is everything the builder gets. There is nothing else to look at, so if something isn't in here, ask instead of guessing.
 
 A private website for one family is already running behind the scenes, and its home screen (a street of buildings) is done. You are making the inside of every building.

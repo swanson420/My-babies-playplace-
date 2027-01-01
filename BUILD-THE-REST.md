@@ -1,6 +1,6 @@
 # The rest of the site, start to finish
 
-The back end is done. The street is done (`web/index.html`). Every building on it says "Coming soon". This is everything left until the family can use it.
+Steps 1 to 13 are built. This is how they were asked for. What's left is in `FINISH-SPEC.md`, and where the two disagree, that one is right. Step 14, going online, is still the plan.
 
 ## For the parent
 

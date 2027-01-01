@@ -430,6 +430,11 @@
           flex: 1; min-height: 240px; position: relative; overflow: hidden; width: 100%;
           background: var(--rm-wall, #0284c7);
         }
+        #place-rooms .rm-stage.decorating { touch-action: none; overscroll-behavior: none; }
+        #place-rooms .stk-page { touch-action: none; overscroll-behavior: none; }
+        #place-rooms .stk-item { min-width: 48px; min-height: 48px; display: flex; align-items: center; justify-content: center; touch-action: none; }
+        #place-rooms .rm-item.decorating { touch-action: none; }
+        #place-rooms .dragging { scale: 1.1; z-index: 999 !important; filter: drop-shadow(0 10px 14px rgba(0,0,0,.6)); transition: none !important; }
         #place-rooms .rm-wallpaper { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
         #place-rooms .rm-floor {
           position: absolute; left: 0; right: 0; bottom: 0; height: 22%;
@@ -486,7 +491,7 @@
         }
         #place-rooms .stk-item {
           position: absolute; transform: translate(-50%, -50%) rotate(var(--rot, 0deg));
-          font-size: var(--sz, 42px); background: transparent; border: none; padding: 2px; min-width: 44px; min-height: 44px;
+          font-size: var(--sz, 42px); background: transparent; border: none; padding: 2px; min-width: 48px; min-height: 48px;
           line-height: 1; cursor: pointer;
         }
         #place-rooms .stk-item.sel { outline: 3px dashed #7c3aed; border-radius: 10px; background: rgba(124,58,237,.12); }
@@ -742,6 +747,7 @@
 
       // ---- ROOM & DECORATE SCREEN ----
       function showRoomScreen(decorateMode) {
+        if (state.cancelDrag) state.cancelDrag(); // drawing again would drop it, so put it down first
         const wasDecorating = state.screen === "decorate";
         const scrolls = [...root.querySelectorAll(".rm-dock, .rm-dock .rm-row")].map((x) => [x.scrollLeft, x.scrollTop]);
         state.screen = decorateMode ? "decorate" : "room";
@@ -779,49 +785,17 @@
         const stageWrap = document.createElement("div");
         stageWrap.className = "rm-stage-wrap";
         const stage = document.createElement("div");
-        stage.className = "rm-stage";
+        stage.className = "rm-stage" + (decorateMode && isMine() ? " decorating" : "");
         stage.id = "rm-stage";
         stage.innerHTML = wallFor(state.room?.wallpaper || "wall-sky", state.room?.color || "sky") + "<div class='rm-floor'></div>";
 
         stage.onclick = (e) => {
           if (e.target !== stage && !e.target.classList.contains("rm-floor")) return;
           if (state.screen !== "decorate" || !isMine()) return;
-          const rect = stage.getBoundingClientRect();
-          const rx = (e.clientX - rect.left) / rect.width;
-          const ry = (e.clientY - rect.top) / rect.height;
-
-          if (state.placingItemId) {
-            if ((state.room.things?.length || 0) >= MAX_THINGS) {
-              state.statusMsg = "Room is full (60 things max)!";
-              updateStatusBar();
-              return;
-            }
-            const nextOrder = state.room.things.reduce((m, t) => Math.max(m, t.order || 0), 0) + 1;
-            const x = clamp(rx, 0.08, 0.92);
-            const y = clamp(ry, 0.1, 0.9);
-            state.room.things.push({ itemId: state.placingItemId, x, y, size: 1, order: nextOrder });
-            state.selectedThingIdx = state.room.things.length - 1;
-            state.placingItemId = null;
-            scheduleRoomSave();
+          if (state.selectedThingIdx !== null || state.selectedPosterId !== null) {
+            state.selectedThingIdx = null;
+            state.selectedPosterId = null;
             showRoomScreen(true);
-            return;
-          }
-          if (state.selectedThingIdx !== null) {
-            const t = state.room.things[state.selectedThingIdx];
-            t.x = clamp(rx, 0.08, 0.92);
-            t.y = clamp(ry, 0.1, 0.9);
-            scheduleRoomSave();
-            showRoomScreen(true);
-            return;
-          }
-          if (state.selectedPosterId) {
-            const p = state.room.posters.find((x) => x.id === state.selectedPosterId);
-            if (p) {
-              p.x = clamp(rx, 0.12, 0.88);
-              p.y = clamp(ry, 0.14, 0.78);
-              street.ask("PATCH", "/rooms/me/posters/" + encodeURIComponent(p.id), { x: p.x, y: p.y }).catch(() => {});
-              showRoomScreen(true);
-            }
           }
         };
 
@@ -829,9 +803,7 @@
         (state.room?.posters || []).forEach((p) => {
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = "rm-item" + (state.selectedPosterId === p.id ? " sel" : "");
-          btn.style.left = (clamp(p.x, 0.1, 0.9) * 100) + "%";
-          btn.style.top = (clamp(p.y, 0.1, 0.8) * 100) + "%";
+          btn.className = "rm-item" + (decorateMode && isMine() ? " decorating" : "") + (state.selectedPosterId === p.id ? " sel" : "");
           btn.style.zIndex = "5";
           const img = document.createElement("img");
           img.className = "rm-poster-img";
@@ -841,15 +813,33 @@
           img.src = street.link("/rooms/" + encodeURIComponent(state.viewingOwnerId) + "/posters/" + encodeURIComponent(p.id) + "/picture");
           img.alt = "Poster";
           btn.appendChild(img);
-          btn.onclick = (e) => {
-            e.stopPropagation();
-            if (state.screen === "decorate" && isMine()) {
+          attachDraggable(btn, stage, p, {
+            enabled: decorateMode && isMine(),
+            onSelect: () => {
               state.selectedPosterId = p.id;
               state.selectedThingIdx = null;
               state.placingItemId = null;
               showRoomScreen(true);
-            }
-          };
+            },
+            onCommit: async (obj, { prevX, prevY }) => {
+              state.selectedPosterId = p.id;
+              state.selectedThingIdx = null;
+              try {
+                const res = await street.ask("PATCH", "/rooms/me/posters/" + encodeURIComponent(p.id), { x: obj.x, y: obj.y });
+                if (!state.alive) return;
+                if (!res?.body?.ok) throw new Error("fail");
+                state.statusMsg = "Poster moved!";
+              } catch {
+                if (!state.alive) return;
+                obj.x = prevX;
+                obj.y = prevY;
+                state.statusMsg = "Couldn't move poster — put it back.";
+              }
+              updateStatusBar();
+              // Not if they already left, or are holding something else
+              if (state.screen === "decorate" && isMine() && !state.cancelDrag) showRoomScreen(true);
+            },
+          });
           stage.appendChild(btn);
         });
 
@@ -862,22 +852,25 @@
           const art = thingSvg(item, clampedSz);
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = "rm-item" + (state.selectedThingIdx === idx ? " sel" : "");
-          // Keep even saved out-of-bounds items inside visible edges
-          btn.style.left = (clamp(t.x, 0.08, 0.92) * 100) + "%";
-          btn.style.top = (clamp(t.y, 0.1, 0.9) * 100) + "%";
+          btn.className = "rm-item" + (decorateMode && isMine() ? " decorating" : "") + (state.selectedThingIdx === idx ? " sel" : "");
           btn.style.zIndex = String(10 + drawIdx);
           btn.innerHTML = art.html;
           btn.setAttribute("aria-label", item.name);
-          btn.onclick = (e) => {
-            e.stopPropagation();
-            if (state.screen === "decorate" && isMine()) {
+          attachDraggable(btn, stage, t, {
+            enabled: decorateMode && isMine(),
+            onSelect: () => {
               state.selectedThingIdx = idx;
               state.selectedPosterId = null;
               state.placingItemId = null;
               showRoomScreen(true);
-            }
-          };
+            },
+            onCommit: () => {
+              state.selectedThingIdx = idx;
+              state.selectedPosterId = null;
+              scheduleRoomSave();
+              showRoomScreen(true);
+            },
+          });
           stage.appendChild(btn);
         });
 
@@ -953,7 +946,7 @@
             const item = itemById(t.itemId);
             const info = document.createElement("div");
             info.style.cssText = "font-size:14px;color:#fef08a;font-weight:700;";
-            info.textContent = "Selected: " + item.name + " (tap room to move)";
+            info.textContent = "Selected: " + item.name + " (slide to move)";
             const ctrl = document.createElement("div");
             ctrl.className = "rm-row";
             ctrl.append(
@@ -1019,10 +1012,14 @@
                 updateStatusBar();
                 return;
               }
-              state.placingItemId = state.placingItemId === d.id ? null : d.id;
-              state.selectedThingIdx = null;
+              const spot = findOpenSpot(state.room.things);
+              const nextOrder = state.room.things.reduce((m, x) => Math.max(m, x.order || 0), 0) + 1;
+              state.room.things.push({ itemId: d.id, x: spot.x, y: spot.y, size: 1, order: nextOrder });
+              state.selectedThingIdx = state.room.things.length - 1;
               state.selectedPosterId = null;
-              state.statusMsg = state.placingItemId ? ("Tap room to place " + d.name) : "";
+              state.placingItemId = null;
+              state.statusMsg = "Added " + d.name + " — slide to move!";
+              scheduleRoomSave();
               updateStatusBar();
               showRoomScreen(true);
             }));
@@ -1040,6 +1037,7 @@
           scrolls.reverse();
           rows.reverse().forEach((x, i) => { if (scrolls[i] && x !== dock) x.scrollLeft = scrolls[i][0]; });
         }
+        settle(stage);
       }
 
       // ---- HANG POSTER ----
@@ -1416,6 +1414,7 @@
       }
 
       function renderStickerScreen() {
+        if (state.cancelDrag) state.cancelDrag();
         const pg = activePage();
         const trayWas = root.querySelector(".rm-dock .rm-row:last-child")?.scrollLeft ?? 0;
         root.replaceChildren(style);
@@ -1502,20 +1501,8 @@
         pageEl.className = "stk-page";
         pageEl.onclick = (e) => {
           if (e.target !== pageEl) return;
-          const rect = pageEl.getBoundingClientRect();
-          const x = clamp((e.clientX - rect.left) / rect.width, 0.1, 0.9);
-          const y = clamp((e.clientY - rect.top) / rect.height, 0.1, 0.9);
-          if (state.placingStickerId) {
-            if (pg.stickers.length >= MAX_STICKERS) { openInfo("Page is full", "100 stickers max on one page!"); return; }
-            pg.stickers.push({ sticker: state.placingStickerId, x, y, size: 1, rotation: 0 });
-            state.selectedStickerIdx = pg.stickers.length - 1;
-            state.placingStickerId = null;
-            scheduleStickerSave();
-            renderStickerScreen();
-          } else if (state.selectedStickerIdx !== null) {
-            pg.stickers[state.selectedStickerIdx].x = x;
-            pg.stickers[state.selectedStickerIdx].y = y;
-            scheduleStickerSave();
+          if (state.selectedStickerIdx !== null) {
+            state.selectedStickerIdx = null;
             renderStickerScreen();
           }
         };
@@ -1524,12 +1511,14 @@
           const b = document.createElement("button");
           b.type = "button";
           b.className = "stk-item" + (state.selectedStickerIdx === idx ? " sel" : "");
-          b.style.left = (clamp(s.x, 0.1, 0.9) * 100) + "%";
-          b.style.top = (clamp(s.y, 0.1, 0.9) * 100) + "%";
           b.style.setProperty("--rot", (s.rotation || 0) + "deg");
           b.style.setProperty("--sz", Math.round(40 * clamp(s.size || 1, 0.6, 2.2)) + "px");
           b.textContent = stickerEmoji(s.sticker);
-          b.onclick = (e) => { e.stopPropagation(); state.selectedStickerIdx = idx; state.placingStickerId = null; renderStickerScreen(); };
+          attachDraggable(b, pageEl, s, {
+            enabled: true,
+            onSelect: () => { state.selectedStickerIdx = idx; state.placingStickerId = null; renderStickerScreen(); },
+            onCommit: () => { state.selectedStickerIdx = idx; scheduleStickerSave(); renderStickerScreen(); },
+          });
           pageEl.appendChild(b);
         });
         root.appendChild(pageEl);
@@ -1555,8 +1544,11 @@
         STICKERS.forEach((st) => {
           const b = mkChip(st.emoji, state.placingStickerId === st.id, () => {
             if (pg.stickers.length >= MAX_STICKERS) { openInfo("Page is full", "100 stickers max on one page!"); return; }
-            state.placingStickerId = state.placingStickerId === st.id ? null : st.id;
-            state.selectedStickerIdx = null;
+            const spot = findOpenSpot(pg.stickers);
+            pg.stickers.push({ sticker: st.id, x: spot.x, y: spot.y, size: 1, rotation: 0 });
+            state.selectedStickerIdx = pg.stickers.length - 1;
+            state.placingStickerId = null;
+            scheduleStickerSave();
             renderStickerScreen();
           });
           b.style.fontSize = "24px";
@@ -1565,9 +1557,114 @@
         dock.appendChild(tray);
         root.appendChild(dock);
         tray.scrollLeft = trayWas;
+        settle(pageEl);
       }
 
       // ---- SMALL HELPERS ----
+      // ---- SHARED DRAG & CLAMP HELPERS (Parts 30 & 31) ----
+      function findOpenSpot(list) {
+        let x = 0.5, y = 0.5;
+        // Around and around, a little farther out each time
+        for (let i = 0; i < 120; i++) {
+          x = clamp(0.5 + Math.cos(i * 2.4) * 0.045 * Math.sqrt(i), 0.12, 0.88);
+          y = clamp(0.5 + Math.sin(i * 2.4) * 0.045 * Math.sqrt(i), 0.15, 0.85);
+          if (!(list || []).some((it) => Math.hypot((it.x ?? 0.5) - x, (it.y ?? 0.5) - y) < 0.06)) break;
+        }
+        return { x, y };
+      }
+
+      // Keeps the whole thing inside, by its real size on this screen
+      function insideStage(er, sr, x, y) {
+        if (sr.width < 1 || sr.height < 1) return { x, y };
+        const halfW = Math.min(er.width / sr.width / 2, 0.5);
+        const halfH = Math.min(er.height / sr.height / 2, 0.5);
+        return { x: clamp(x ?? 0.5, halfW, 1 - halfW), y: clamp(y ?? 0.5, halfH, 1 - halfH) };
+      }
+      function placeAt(el, at) {
+        el._at = at;
+        el.style.left = (at.x * 100) + "%";
+        el.style.top = (at.y * 100) + "%";
+      }
+      // Measures everything first and then moves it, so 60 things stay quick
+      function settle(stage) {
+        const sr = stage.getBoundingClientRect();
+        const items = [...stage.children].filter((c) => c._thing);
+        const sizes = items.map((c) => c.getBoundingClientRect());
+        items.forEach((c, i) => placeAt(c, insideStage(sizes[i], sr, c._thing.x, c._thing.y)));
+      }
+
+      function attachDraggable(el, stage, obj, opts) {
+        // opts: { enabled, onSelect, onCommit }
+        el._thing = obj;
+        if (!opts.enabled) return;
+        let activePointer = null;
+        let moved = false;
+        let grabDX = 0, grabDY = 0;
+        let startX = 0, startY = 0;
+        let prevX = obj.x, prevY = obj.y;
+
+        const finish = (cancelled) => {
+          if (activePointer === null) return;
+          const pid = activePointer;
+          activePointer = null;
+          state.cancelDrag = null;
+          el.classList.remove("dragging");
+          try { el.releasePointerCapture(pid); } catch {}
+          document.removeEventListener("visibilitychange", onInterrupt);
+          window.removeEventListener("pagehide", onInterrupt);
+          if (moved && state.alive) {
+            el._justDragged = true;
+            setTimeout(() => { el._justDragged = false; }, 120);
+            obj.x = el._at.x;
+            obj.y = el._at.y;
+            opts.onCommit(obj, { prevX, prevY, cancelled });
+          }
+        };
+
+        const onInterrupt = () => finish(true);
+
+        el.addEventListener("pointerdown", (e) => {
+          if (state.cancelDrag) return; // one finger moves one thing
+          if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+          e.stopPropagation();
+          const sr = stage.getBoundingClientRect();
+          const cx = sr.left + el._at.x * sr.width;
+          const cy = sr.top + el._at.y * sr.height;
+          grabDX = e.clientX - cx;
+          grabDY = e.clientY - cy;
+          startX = e.clientX;
+          startY = e.clientY;
+          prevX = obj.x;
+          prevY = obj.y;
+          moved = false;
+          activePointer = e.pointerId;
+          state.cancelDrag = onInterrupt;
+          try { el.setPointerCapture(e.pointerId); } catch {}
+          document.addEventListener("visibilitychange", onInterrupt);
+          window.addEventListener("pagehide", onInterrupt);
+        });
+
+        el.addEventListener("pointermove", (e) => {
+          if (e.pointerId !== activePointer) return;
+          if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
+          if (!moved) {
+            moved = true;
+            el.classList.add("dragging");
+          }
+          e.preventDefault();
+          const sr = stage.getBoundingClientRect();
+          placeAt(el, insideStage(el.getBoundingClientRect(), sr, (e.clientX - grabDX - sr.left) / sr.width, (e.clientY - grabDY - sr.top) / sr.height));
+        });
+
+        el.addEventListener("pointerup", (e) => { if (e.pointerId === activePointer) finish(false); });
+        el.addEventListener("pointercancel", (e) => { if (e.pointerId === activePointer) finish(true); });
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (el._justDragged) { e.preventDefault(); return; }
+          opts.onSelect();
+        });
+      }
+
       function mkBtn(label, onClick) {
         const b = document.createElement("button");
         b.type = "button";
@@ -1621,6 +1718,7 @@
 
     close() {
       if (!this._state) return;
+      if (this._state.cancelDrag) { this._state.cancelDrag(); this._state.cancelDrag = null; }
       this._state.flush?.(); // send the last change, it isn't lost by leaving
       this._state.alive = false;
       this._state.gen++;

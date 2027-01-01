@@ -483,7 +483,7 @@
     const id = decodeURIComponent(path.split("/")[2]);
     const g = pretend.games.find((x) => x.id === id);
     if (!g) return { status: 404, body: { ok: false, code: "NOT_FOUND", message: "Game not found." } };
-    g.status = "ended"; g.turn = null; g.legalMoves = []; g.winners = null; g.coinsEarned = 0;
+    g.status = "ended"; g.endedBy = street.me.id; g.turn = null; g.legalMoves = []; g.winners = null; g.coinsEarned = 0;
     return { status: 200, body: { ok: true, game: sanitizeGame(g) } };
   };
 
@@ -1190,7 +1190,7 @@
           sub.style.cssText = "font-size:13px;color:" + (myTurn ? "#4ade80" : "#cbd5e1") + ";";
           sub.textContent = g.status === "playing"
             ? (myTurn ? "Your turn!" : "Waiting on " + (g.players[g.turn]?.displayName || "…"))
-            : g.status === "ended" ? "Game ended" : "Finished";
+            : g.status === "ended" ? (endedLabel(g) || "Game ended") : "Finished";
           main.append(title, sub);
           card.append(ic, main);
           card.onclick = () => openGame(g.id);
@@ -1362,7 +1362,7 @@
         const who = document.createElement("span");
         who.textContent = g.status === "playing"
           ? (g.turn === g.yourSeat ? "✨ Your turn!" : "⏳ " + (g.players[g.turn]?.displayName || "Their turn"))
-          : g.status === "ended" ? "Game ended" : "Game over!";
+          : g.status === "ended" ? (endedLabel(g) || "Game ended") : "Game over!";
         bar.appendChild(who);
         if (g.status === "playing") {
           const endBtn = mkBtn("End", () => openEndConfirm(g));
@@ -1396,7 +1396,7 @@
         } else if (g.status === "ended") {
           const bn = document.createElement("div");
           bn.className = "gm-banner";
-          bn.textContent = "This game ended — no winner and no coins.";
+          bn.textContent = (endedLabel(g) || "This game ended") + " — no winner and no coins.";
           body.appendChild(bn);
         }
 
@@ -1440,6 +1440,16 @@
         sh.appendChild(row);
         bd.appendChild(sh);
         root.appendChild(bd);
+      }
+
+      function endedLabel(g) {
+        if (!g || !g.endedBy) return null;
+        if (g.endedBy === street.me.id) return "You ended this game";
+        const p = (street.people || []).find((x) => x.id === g.endedBy)
+          || (g.players || []).find((x) => x.id === g.endedBy);
+        const face = p ? (street.face(p.avatar) + " ") : "";
+        const name = p ? p.displayName : "Someone";
+        return "Ended by " + face + name;
       }
 
       function mkBtn(label, onClick) {

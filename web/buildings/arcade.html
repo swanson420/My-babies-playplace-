@@ -10,7 +10,7 @@
   body { margin:0; background:var(--night); color:var(--text); font:16px system-ui,sans-serif; padding-bottom:env(safe-area-inset-bottom); }
   button { font:600 16px system-ui,sans-serif; min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
   #bar { display:flex; align-items:center; gap:10px; padding:10px; padding-top:max(10px, env(safe-area-inset-top)); border-bottom:1px solid var(--line); }
-  #place { max-width:560px; margin:0 auto; }
+  #place { max-width:920px; margin:0 auto; }
 </style>
 </head>
 <body>
@@ -22,6 +22,10 @@
   const pretend = {
     offline: false,
     slow: false,
+    slowLoad: false,
+    wontStart: false,
+    saveChanges: false,
+    phoneFull: false,
     empty: false,
     forceConflict: false,
     games: [
@@ -62,14 +66,14 @@
     const clean = path.split("?")[0].split("/");
     const gid = clean[2], kind = clean[3];
     const basedOn = Number(qp(path, "basedOn") || 0);
-    const core = qp(path, "core") || "fake-1.0";
+    const core = qp(path, "core") || "snes9x-4.2.3";
     const id = qp(path, "id") || street.newId();
     if (!pretend.saves[gid]) pretend.saves[gid] = [];
     const existing = pretend.saves[gid].filter((x) => x.kind === kind).sort((a, b) => b.number - a.number);
     const newest = existing[0];
     if (pretend.forceConflict) {
       pretend.forceConflict = false;
-      const other = { id: "other-" + Date.now(), kind, number: (newest ? newest.number : basedOn) + 1, core, createdAt: new Date().toISOString(), data: JSON.stringify({ count: 999, from: "other-phone" }) };
+      const other = { id: "other-" + Date.now(), kind, number: (newest ? newest.number : basedOn) + 1, core, createdAt: new Date().toISOString(), data: JSON.stringify({ count: 999, x: 180, y: 80, from: "other-phone" }) };
       pretend.saves[gid].push(other);
       const { data, ...meta } = other;
       return { status: 409, body: { ok: false, code: "SAVE_CONFLICT", newest: meta } };
@@ -105,6 +109,7 @@
     ],
     features: { chat: true, board: true, games: true, arcade: true, music: true, drawings: true, rooms: true, journals: true },
     start: null,
+    stopMusic() {},
     async ask(method, path, body) {
       await new Promise((r) => setTimeout(r, pretend.slow ? 800 : 120));
       if (pretend.offline) throw new Error("NO_INTERNET");
@@ -122,6 +127,7 @@
     newId() { return crypto.randomUUID ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2) + Date.now(); },
     face(name) { return { fox:"🦊", rocket:"🚀" }[name] ?? "🏠"; },
     keep(name, value) {
+      if (pretend.phoneFull && value !== null) return false;
       const key = (this.me?.id ?? "nobody") + ":" + name;
       try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); return true; }
       catch { return false; }
@@ -146,9 +152,9 @@
 <script id="building">
 const PLACE = (() => {
   const CSS = `
-    #place-arcade { --neon:#c084fc; --pink:#f472b6; --wall:#1e1b4b; --card:#121033; --line:rgba(255,255,255,.16); --soft:#cbd5e1; --ok:#4ade80; --bad:#f87171; color:#f8fafc; font:16px system-ui,sans-serif; padding:12px 12px calc(28px + env(safe-area-inset-bottom)); max-width:560px; margin:0 auto; overflow-x:hidden; }
+    #place-arcade { --neon:#c084fc; --pink:#f472b6; --wall:#1e1b4b; --card:#121033; --line:rgba(255,255,255,.16); --soft:#cbd5e1; --ok:#4ade80; --bad:#f87171; color:#f8fafc; font:16px system-ui,sans-serif; padding:10px 10px calc(18px + env(safe-area-inset-bottom)); max-width:920px; margin:0 auto; overflow-x:hidden; }
     #place-arcade * { box-sizing:border-box; }
-    #place-arcade .hero { background:linear-gradient(135deg, var(--wall), #311155); border:2px solid var(--neon); border-radius:18px; padding:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; box-shadow:0 0 18px rgba(192,132,252,.28); margin-bottom:12px; }
+    #place-arcade .hero { background:linear-gradient(135deg, var(--wall), #311155); border:2px solid var(--neon); border-radius:18px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; box-shadow:0 0 18px rgba(192,132,252,.28); margin-bottom:10px; }
     #place-arcade .hero h1 { margin:0; font-size:20px; }
     #place-arcade .hero p { margin:2px 0 0; font-size:14px; color:#e9d5ff; }
     #place-arcade .sec-title { margin:14px 0 8px; font-size:16px; color:#f5d0fe; }
@@ -159,24 +165,59 @@ const PLACE = (() => {
     #place-arcade .cab-title { font-weight:700; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     #place-arcade .cab-foot { display:flex; justify-content:space-between; align-items:center; gap:4px; }
     #place-arcade .tag { font-size:12px; background:rgba(244,114,182,.2); border:1px solid var(--pink); border-radius:999px; padding:2px 7px; color:#fce7f3; }
-    #place-arcade .btn { min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:#f8fafc; font:600 15px system-ui,sans-serif; padding:8px 12px; }
+    #place-arcade .btn { min-height:48px; min-width:48px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:#f8fafc; font:600 16px system-ui,sans-serif; padding:8px 14px; }
     #place-arcade .btn.neon { background:var(--neon); color:#1e1b4b; border-color:var(--neon); font-weight:700; }
     #place-arcade .btn.pink { background:var(--pink); color:#3b0764; border-color:var(--pink); font-weight:700; }
     #place-arcade .btn.bad { border-color:var(--bad); color:#fecaca; }
-    #place-arcade .notice { background:#1e1b4b; border:1px solid var(--pink); color:#fce7f3; border-radius:14px; padding:10px 12px; margin-bottom:10px; font-size:15px; }
+    #place-arcade .notice { background:#1e1b4b; border:1px solid var(--pink); color:#fce7f3; border-radius:14px; padding:10px 12px; margin-bottom:8px; font-size:15px; }
     #place-arcade .notice.ok { border-color:var(--ok); color:#dcfce7; background:#052e16; }
     #place-arcade .notice.bad { border-color:var(--bad); color:#fee2e2; background:#450a0a; }
-    #place-arcade .screen { background:#020617; border:2px solid var(--neon); border-radius:16px; padding:12px; text-align:center; margin-bottom:10px; }
-    #place-arcade .canvas { width:100%; max-width:340px; height:180px; border-radius:10px; background:#09061a; border:1px solid rgba(192,132,252,.4); display:block; margin:0 auto; }
-    #place-arcade .controls { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:8px; touch-action:none; user-select:none; }
-    #place-arcade .dpad { display:grid; grid-template-columns:repeat(3, 48px); grid-template-rows:repeat(3, 48px); gap:4px; }
-    #place-arcade .abxy { display:grid; grid-template-columns:repeat(2, 54px); gap:8px; }
-    #place-arcade .pad-btn { min-height:48px; min-width:48px; border-radius:14px; border:2px solid var(--neon); background:#1e1b4b; color:#fff; font:700 15px system-ui,sans-serif; display:flex; align-items:center; justify-content:center; touch-action:none; user-select:none; }
+    #place-arcade .play-shell { display:flex; flex-direction:column; gap:8px; }
+    #place-arcade .top-bar { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:2px 0; }
+    #place-arcade .stage-layout { display:grid; grid-template-columns:1fr 1fr; grid-template-areas:"scr scr" "l r" "pad ab" "sel sta"; gap:8px; align-items:center; justify-items:center; touch-action:none; }
+    #place-arcade .game-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #place-arcade .menu-box { position:absolute; left:8px; right:8px; top:8px; z-index:7; }
+    #place-arcade .menu-grid { display:grid; grid-template-columns:repeat(2, 1fr); grid-auto-flow:row; gap:6px; background:#1e1b4b; border:1px solid var(--pink); border-radius:14px; padding:8px; }
+    #place-arcade .menu-grid .btn { padding:4px; }
+    #place-arcade .menu-grid .btn:disabled { opacity:.4; }
+    #place-arcade .play-msg { position:absolute; left:8px; right:8px; bottom:8px; margin:0; z-index:6; pointer-events:none; font-size:14px; padding:6px 10px; }
+    #place-arcade .warm-cover { max-height:96px; max-width:70%; border-radius:10px; }
+    #place-arcade .pad-btn[data-code="L"], #place-arcade .pad-btn[data-code="SELECT"] { justify-self:start; }
+    #place-arcade .pad-btn[data-code="R"], #place-arcade .pad-btn[data-code="START"] { justify-self:end; }
+    #place-arcade .pad-btn[data-code="L"], #place-arcade .pad-btn[data-code="R"], #place-arcade .pad-btn[data-code="SELECT"], #place-arcade .pad-btn[data-code="START"] { min-width:96px; min-height:48px; }
+    #place-arcade .screen-wrap { grid-area:scr; width:100%; position:relative; background:#020617; border:2px solid var(--neon); border-radius:16px; padding:8px; text-align:center; min-height:200px; display:flex; align-items:center; justify-content:center; }
+    #place-arcade .machine-box { width:100%; display:flex; justify-content:center; align-items:center; }
+    #place-arcade .canvas { width:100%; max-width:340px; height:190px; border-radius:10px; background:#09061a; border:1px solid rgba(192,132,252,.4); display:block; }
+    #place-arcade .overlay { position:absolute; inset:0; background:rgba(10,8,28,.9); border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:16px; z-index:5; }
+    #place-arcade .dpad-pad { width:152px; height:152px; border-radius:26px; background:#191540; border:2px solid var(--neon); position:relative; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; flex-shrink:0; }
+    #place-arcade .dpad-cross-h { position:absolute; left:18px; right:18px; top:50%; height:44px; transform:translateY(-50%); background:#2c246b; border-radius:10px; pointer-events:none; }
+    #place-arcade .dpad-cross-v { position:absolute; top:18px; bottom:18px; left:50%; width:44px; transform:translateX(-50%); background:#2c246b; border-radius:10px; pointer-events:none; }
+    #place-arcade .dpad-ind { position:absolute; font-size:16px; color:#e9d5ff; pointer-events:none; font-weight:800; }
+    #place-arcade .dpad-ind.up { top:8px; left:50%; transform:translateX(-50%); }
+    #place-arcade .dpad-ind.dn { bottom:8px; left:50%; transform:translateX(-50%); }
+    #place-arcade .dpad-ind.lf { left:10px; top:50%; transform:translateY(-50%); }
+    #place-arcade .dpad-ind.rt { right:10px; top:50%; transform:translateY(-50%); }
+    #place-arcade .dpad-ind.on { color:#f472b6; text-shadow:0 0 8px #f472b6; }
+    #place-arcade .abxy { grid-area:ab; display:grid; grid-template-columns:repeat(3, 54px); grid-template-rows:repeat(3, 46px); grid-template-areas:". x ." "y . a" ". b ."; gap:2px; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+    #place-arcade .pad-btn { min-height:54px; min-width:54px; border-radius:16px; border:2px solid var(--neon); background:#1e1b4b; color:#fff; font:700 16px system-ui,sans-serif; display:flex; align-items:center; justify-content:center; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
     #place-arcade .pad-btn.down { background:var(--pink); color:#1e1b4b; border-color:#fff; }
-    #place-arcade .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+    #place-arcade .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:center; }
     #place-arcade .empty { text-align:center; padding:26px 14px; background:var(--card); border:1px dashed var(--line); border-radius:16px; color:var(--soft); }
-    #place-arcade .test-panel { background:#020617; border:1px dashed var(--line); border-radius:14px; padding:10px; margin-bottom:12px; }
-    #place-arcade .test-panel label { display:inline-flex; align-items:center; gap:6px; margin-right:10px; font-size:14px; color:var(--soft); }
+    #place-arcade .test-panel { background:#020617; border:1px dashed var(--line); border-radius:14px; padding:10px; margin-bottom:10px; }
+    #place-arcade .test-panel label { display:inline-flex; align-items:center; gap:6px; margin-right:10px; margin-bottom:4px; font-size:14px; color:var(--soft); }
+    @media (orientation: landscape) and (max-height: 560px) {
+      #place-arcade { padding-top:4px; padding-bottom:2px; width:100vw; max-width:none; margin-left:calc(50% - 50vw); }
+      #place-arcade .abxy { grid-template-rows:repeat(3, 44px); }
+      #place-arcade .abxy .pad-btn { min-height:44px; }
+      #place-arcade .play-shell { gap:4px; }
+      #place-arcade .top-bar .btn { min-height:40px; padding:4px 14px; }
+      #place-arcade .stage-layout { grid-template-columns:166px minmax(0,1fr) 166px; grid-template-areas:"l scr r" "pad scr ab" "sel scr sta"; gap:4px 8px; }
+      #place-arcade .screen-wrap { height:100%; min-height:0; padding:4px; }
+      #place-arcade .canvas { max-width:100%; object-fit:contain; }
+      #place-arcade .pad-btn[data-code="L"], #place-arcade .pad-btn[data-code="R"], #place-arcade .pad-btn[data-code="SELECT"], #place-arcade .pad-btn[data-code="START"] { min-height:40px; }
+      #place-arcade .dpad-pad { width:138px; height:138px; }
+      #place-arcade .menu-grid { grid-template-columns:none; grid-template-rows:1fr 1fr; grid-auto-flow:column; grid-auto-columns:1fr; }
+    }
   `;
 
   function el(tag, cls, text) {
@@ -186,122 +227,230 @@ const PLACE = (() => {
     return n;
   }
 
-  // Emulator adapter interface — fake counting game for standalone testing.
-  // Claude replaces this factory with EmulatorJS 4.2.3 (snes9x / mgba inside an <iframe> at /emulator/).
-  function createFakeEmulator(canvas, game, onBatteryChange) {
+  // Gzip compression helpers for phone-kept saves (fallback when CompressionStream missing)
+  async function blobToBase64(blob) {
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    return btoa(bin);
+  }
+  function base64ToBlob(b64) {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: "application/octet-stream" });
+  }
+  async function squeezeForPhone(blob) {
+    if (typeof CompressionStream === "function") {
+      const cs = new CompressionStream("gzip");
+      const out = await new Response(blob.stream().pipeThrough(cs)).blob();
+      return { compressed: true, data: await blobToBase64(out) };
+    }
+    return { compressed: false, data: await blobToBase64(blob) };
+  }
+  async function unsqueezeFromPhone(rec) {
+    const raw = base64ToBlob(rec.data);
+    if (rec.compressed && typeof DecompressionStream === "function") {
+      const ds = new DecompressionStream("gzip");
+      return await new Response(raw.stream().pipeThrough(ds)).blob();
+    }
+    return raw;
+  }
+
+  // A fake counting game in the same shape the real emulator goes into.
+  // getSave has to take the save right when it's called, because the screen can be gone a moment later.
+  function createMachine(box, game, battery, tell) {
+    const core = game.console === "gba" ? "mgba-4.2.3" : "snes9x-4.2.3";
+    let stopped = false;
     let running = false;
     let muted = false;
     let count = 0;
-    let x = 160, y = 90;
-    let pressed = new Set();
+    let x = 160, y = 95;
+    let hasBattery = false;
+    const pressed = new Set();
     let timer = null;
+    let changeTimer = null;
+
+    const canvas = document.createElement("canvas");
+    canvas.className = "canvas";
+    canvas.width = 320;
+    canvas.height = 190;
+    box.replaceChildren(canvas);
     const ctx = canvas.getContext("2d");
 
     function draw() {
       ctx.fillStyle = "#09061a";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.strokeStyle = "rgba(192,132,252,.25)";
+      ctx.strokeStyle = "rgba(192,132,252,.3)";
       ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
       ctx.fillStyle = "#f472b6";
       ctx.beginPath();
       ctx.arc(x, y, 16, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 16px system-ui";
-      ctx.fillText(game.title.slice(0, 22), 14, 24);
+      ctx.font = "bold 15px system-ui";
+      ctx.fillText(game.title.slice(0, 24), 12, 22);
       ctx.fillStyle = "#4ade80";
       ctx.font = "bold 20px ui-monospace, monospace";
-      ctx.fillText("COUNT: " + count + (muted ? " (MUTED)" : ""), 14, 164);
+      ctx.fillText("COUNT: " + count + (muted ? " (MUTE)" : ""), 12, 174);
       ctx.fillStyle = "#cbd5e1";
       ctx.font = "12px ui-monospace, monospace";
-      ctx.fillText("KEYS: " + (Array.from(pressed).join("+") || "-"), 14, 44);
+      ctx.fillText("KEYS: " + (Array.from(pressed).join("+") || "-"), 12, 42);
     }
 
     function tick() {
-      if (!running) return;
+      if (!running || stopped) return;
       if (pressed.has("LEFT")) x = Math.max(20, x - 4);
       if (pressed.has("RIGHT")) x = Math.min(canvas.width - 20, x + 4);
       if (pressed.has("UP")) y = Math.max(20, y - 4);
       if (pressed.has("DOWN")) y = Math.min(canvas.height - 20, y + 4);
       if (pressed.has("A") || pressed.has("START")) {
         count += 1;
-        if (count % 10 === 0 && onBatteryChange) onBatteryChange();
+        hasBattery = true;
+        if (count % 10 === 0 && tell?.batteryChanged) tell.batteryChanged();
       }
       if (pressed.has("B")) count = Math.max(0, count - 1);
       draw();
     }
 
+    // Boot sequence: load initial battery BEFORE telling ready
+    const bootDelay = (typeof pretend !== "undefined" && pretend.slowLoad) ? 2000 : 280;
+    const bootTimer = setTimeout(async () => {
+      if (stopped) return;
+      if (typeof pretend !== "undefined" && pretend.wontStart) {
+        if (tell?.broken) tell.broken("Couldn't start this game right now.");
+        return;
+      }
+      if (battery instanceof Blob) {
+        try {
+          const obj = JSON.parse(await battery.text());
+          if (typeof obj.count === "number") count = obj.count;
+          if (typeof obj.x === "number") x = obj.x;
+          if (typeof obj.y === "number") y = obj.y;
+          hasBattery = true;
+        } catch {}
+      }
+      draw();
+      if (tell?.ready) tell.ready();
+      if (typeof pretend !== "undefined" && pretend.saveChanges) {
+        changeTimer = setInterval(() => {
+          if (running && !stopped) {
+            count += 5;
+            hasBattery = true;
+            draw();
+            if (tell?.batteryChanged) tell.batteryChanged();
+          }
+        }, 4000);
+      }
+    }, bootDelay);
+
     return {
-      core: game.console === "gba" ? "mgba-4.2.3" : "snes9x-4.2.3",
+      core,
       start() {
+        if (stopped) return;
         running = true;
         draw();
-        if (!timer) timer = setInterval(tick, 120);
+        if (!timer) timer = setInterval(tick, 100);
+        if (tell?.playing) tell.playing();
       },
-      pause() { running = false; },
-      setButton(btn, isDown) { if (isDown) pressed.add(btn); else pressed.delete(btn); },
+      pause() { running = false; pressed.clear(); draw(); },
+      setButton(name, isDown) { if (isDown) pressed.add(name); else pressed.delete(name); },
       releaseAll() { pressed.clear(); },
       mute(m) { muted = Boolean(m); draw(); },
       isMuted() { return muted; },
       async getSave(kind) {
+        if (kind === "battery" && !hasBattery) return null;
         return new Blob([JSON.stringify({ kind, count, x, y, at: Date.now() })], { type: "application/octet-stream" });
       },
-      async loadSave(blob) {
-        const obj = JSON.parse(await blob.text());
-        if (typeof obj.count === "number") count = obj.count;
-        if (typeof obj.x === "number") x = obj.x;
-        if (typeof obj.y === "number") y = obj.y;
-        draw();
+      async loadSnapshot(blob) {
+        try {
+          const obj = JSON.parse(await blob.text());
+          if (typeof obj.count === "number") count = obj.count;
+          if (typeof obj.x === "number") x = obj.x;
+          if (typeof obj.y === "number") y = obj.y;
+          hasBattery = true;
+          draw();
+          return true;
+        } catch {
+          return false;
+        }
       },
       stop() {
+        stopped = true;
         running = false;
         pressed.clear();
+        clearTimeout(bootTimer);
         if (timer) { clearInterval(timer); timer = null; }
+        if (changeTimer) { clearInterval(changeTimer); changeTimer = null; }
+        box.textContent = "";
       },
     };
   }
 
   let root = null;
   let s = null;
-  let emu = null;
-  let playCanvas = null;
+  let machine = null;
+  let now = null;              // the game being played: { game, based, pressed }
+  const sending = new Set();   // saves on their way, even after they leave the game
+  let autoSaveTimer = null;
+  let msgTimer = null;
+  let rafId = 0;
+  let visHandler = null, hideHandler = null, letGoHandler = null;
+
+  // Touches and a game controller are kept apart so they never cancel each other
+  const touchHeld = new Map(); // code -> Set<pointerId>
+  const padHeld = new Set();   // code from the controller
+  const btnEls = new Map();    // code -> [el]
+  let dpadInds = {};
+
+  // Made once per game, so the game's screen is never rebuilt while they play
   let playShell = null;
   let playBanner = null;
+  let playBox = null;
+  let playOverlay = null;
   let playMenuBox = null;
-  let playOfferBox = null;
-  let playConflictBox = null;
-  let activePointers = new Map(); // pointerId -> { btn, code }
-  let padButtonsByCode = new Map(); // code -> [btn, ...]
-  let autoSaveTimer = null;
-  let gamepadTimer = null;
-  let visHandler = null;
-  let hideHandler = null;
-  let inFlight = new Set(); // one save at a time per kind
-  let saveAgain = new Set(); // changed again while its save was going
-  let basedOn = {};         // kind -> newest known number
 
   let ui = {
     games: [],
+    shelfFailed: false,
     playing: null,
+    phase: "idle", // idle | warming | choice | ready | playing | paused | broken
+    brokenMsg: "",
+    choseStartMode: false,
     saves: [],
     menuOpen: false,
-    conflict: null, // { kind, localBlob, newest }
-    offerAuto: null,
+    conflict: null,
+    autoCandidate: null, // { blob }
+    saveTrouble: false,
     msg: "",
     msgKind: "",
     showTest: false,
   };
 
+  function syncButton(code) {
+    const down = (touchHeld.get(code)?.size || 0) > 0 || padHeld.has(code);
+    if (down && now && ui.phase === "playing") now.pressed = true;
+    for (const b of btnEls.get(code) || []) b.classList.toggle("down", down);
+    if (dpadInds[code]) dpadInds[code].classList.toggle("on", down);
+    if (machine) machine.setButton(code, down);
+  }
+
+  function releaseAllInputs() {
+    for (const [code, set] of touchHeld) { set.clear(); syncButton(code); }
+    for (const code of [...padHeld]) { padHeld.delete(code); syncButton(code); }
+    if (machine) machine.releaseAll();
+  }
+
   function updateBanner() {
     if (!playBanner) return;
-    if (!ui.msg) { playBanner.style.display = "none"; playBanner.textContent = ""; return; }
-    playBanner.style.display = "block";
-    playBanner.className = "notice " + (ui.msgKind || "");
+    playBanner.style.display = ui.msg && !ui.conflict ? "block" : "none"; // it would cover the two choices
+    playBanner.className = "notice play-msg " + (ui.msgKind || "");
     playBanner.textContent = ui.msg;
   }
   function setMsg(m, k) {
-    ui.msg = m;
-    ui.msgKind = k || "";
+    clearTimeout(msgTimer);
+    ui.msg = m; ui.msgKind = k || "";
+    if (m && k === "ok") msgTimer = setTimeout(() => setMsg(""), 3000);
     if (ui.playing && playShell) { updateBanner(); return; }
     render();
   }
@@ -309,269 +458,491 @@ const PLACE = (() => {
   async function loadShelf() {
     try {
       const r = await s.ask("GET", "/arcade/games");
-      if (r.body?.code === "FEATURE_OFF") { s.leave("closed"); return; }
       if (r.status >= 400) throw new Error("Couldn't load shelf.");
       ui.games = Array.isArray(r.body?.games) ? r.body.games : [];
-      ui.msg = "";
+      ui.shelfFailed = false;
+      if (!ui.playing) { ui.msg = ""; ui.msgKind = ""; }
     } catch {
+      if (!root) return;
       ui.shelfFailed = true;
-      setMsg("Couldn't load the games right now.", "bad");
-      return;
+      setMsg("Couldn't load arcade shelf.", "bad");
     }
-    ui.shelfFailed = false;
-    render();
+    if (root) render();
   }
 
-  async function refreshSaves(gameId) {
-    try {
-      const r = await s.ask("GET", "/saves/" + encodeURIComponent(gameId));
-      if (r.status < 400 && Array.isArray(r.body?.saves)) {
-        ui.saves = r.body.saves;
-        basedOn = {};
-        for (const sv of ui.saves) {
-          if (!basedOn[sv.kind] || sv.number > basedOn[sv.kind]) basedOn[sv.kind] = sv.number;
-        }
-      }
-    } catch {}
-  }
-
-  // Saves that couldn't be sent wait on this phone, the newest one of each kind.
+  // ---- Saves that couldn't be sent wait on this phone, the newest one of each kind. ----
   const KINDS = ["battery", "auto", "slot1", "slot2", "slot3"];
   const waitKey = (gameId, kind) => "arcade:save:" + gameId + ":" + kind;
   async function keepOnPhone(gameId, kind, save) {
-    const bytes = new Uint8Array(await save.blob.arrayBuffer());
-    let text = "";
-    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    return s.keep(waitKey(gameId, kind), { id: save.id, basedOn: save.basedOn, core: save.core, data: btoa(text) });
+    const small = await squeezeForPhone(save.blob);
+    return s.keep(waitKey(gameId, kind), { id: save.id, basedOn: save.basedOn, core: save.core, ...small });
   }
-  function waitingSave(gameId, kind) {
+  async function waitingSave(gameId, kind) {
     const k = s.kept(waitKey(gameId, kind));
     if (!k?.data) return null;
-    const blob = new Blob([Uint8Array.from(atob(k.data), (c) => c.charCodeAt(0))], { type: "application/octet-stream" });
-    return { id: k.id, basedOn: k.basedOn, core: k.core, blob };
+    try { return { id: k.id, basedOn: k.basedOn, core: k.core, blob: await unsqueezeFromPhone(k) }; }
+    catch { return null; }
   }
 
-  // Gives back "saved", "conflict" or "kept"
-  async function performSave(kind, given) {
-    const game = ui.playing, machine = emu;
-    if (!game || !machine) return;
-    if (ui.conflict && !given) return; // they have to pick first
-    if (inFlight.has(kind)) { saveAgain.add(kind); return; }
-    inFlight.add(kind);
-    const here = () => ui.playing === game && emu === machine;
-    let save = given;
+  async function fetchSaveBlob(gameId, saveId) {
+    const resp = await fetch(s.link("/saves/" + encodeURIComponent(gameId) + "/" + encodeURIComponent(saveId) + "/file"));
+    return resp.ok ? await resp.blob() : null;
+  }
+
+  // Sends one save. Gives back "saved", "conflict" or "kept".
+  async function sendSave(run, kind, save) {
+    const game = run.game, here = () => now === run;
     try {
-      if (!save) save = { id: s.newId(), basedOn: basedOn[kind] || 0, core: machine.core, blob: await machine.getSave(kind) };
-      const path = "/saves/" + encodeURIComponent(game.id) + "/" + encodeURIComponent(kind)
+      const r = await s.send("POST", "/saves/" + encodeURIComponent(game.id) + "/" + encodeURIComponent(kind)
         + "?id=" + encodeURIComponent(save.id)
         + "&basedOn=" + encodeURIComponent(String(save.basedOn))
-        + "&core=" + encodeURIComponent(save.core);
-      const r = await s.send("POST", path, save.blob);
+        + "&core=" + encodeURIComponent(save.core), save.blob);
       if (r.status === 409 && r.body?.code === "SAVE_CONFLICT") {
-        await keepOnPhone(game.id, kind, save); // until they pick, even if they leave now
-        if (here() && !ui.conflict) {
+        await keepOnPhone(game.id, kind, save).catch(() => false); // until they pick, even if they leave now
+        if (here()) {
           ui.conflict = { kind, save, newest: r.body.newest };
-          releaseAllPointers();
-          machine.pause();
-          setMsg("Played on another phone! Pick which save to keep.", "bad");
+          releaseAllInputs();
+          if (machine && ui.phase === "playing") { machine.pause(); ui.phase = "paused"; }
+          ui.msg = "";
+          updatePlayerOverlays();
         }
         return "conflict";
       }
       if (r.status >= 400) throw new Error("Save failed");
       s.keep(waitKey(game.id, kind), null);
-      if (here() && r.body?.save) {
-        basedOn[kind] = r.body.save.number;
-        ui.saves = [r.body.save, ...ui.saves.filter((x) => x.id !== r.body.save.id)];
+      if (r.body?.save) {
+        run.based[kind] = r.body.save.number;
+        if (here()) ui.saves = [r.body.save, ...ui.saves.filter((x) => x.id !== r.body.save.id)];
       }
-      if (here() && kind.startsWith("slot")) setMsg("Saved " + kind.slice(-1) + "!", "ok");
-      else if (here() && ui.saveTrouble) setMsg("");
-      ui.saveTrouble = false;
-      updatePlayerOverlays();
+      if (here()) {
+        if (kind.startsWith("slot")) setMsg("Saved " + kind.slice(-1) + "!", "ok");
+        else if (ui.saveTrouble) setMsg("");
+        ui.saveTrouble = false;
+        if (ui.menuOpen) updatePlayerOverlays();
+      }
       return "saved";
     } catch {
-      const ok = save ? await keepOnPhone(game.id, kind, save).catch(() => false) : false;
-      ui.saveTrouble = true;
-      if (here()) setMsg(ok ? "No signal. Your save is on this phone and gets sent later." : "Couldn't save right now. Stay in the game until there's signal.", "bad");
+      const ok = await keepOnPhone(game.id, kind, save).catch(() => false);
+      if (here()) {
+        ui.saveTrouble = true;
+        setMsg(ok ? "No signal. Your save is on this phone and gets sent later." : "No signal, and this phone is full! Keep this game open until there's signal.", "bad");
+      }
       return "kept";
-    } finally {
-      inFlight.delete(kind);
-      if (saveAgain.delete(kind) && here()) performSave(kind);
     }
   }
 
-  async function loadSaveRecord(rec, quiet) {
-    if (!rec || !emu || !ui.playing) return;
-    if (rec.kind !== "battery" && rec.core !== emu.core) {
-      setMsg("That snapshot is from a different emulator (" + rec.core + "). Battery saves still work.", "bad");
-      return;
+  // Takes the save right now, so it still works when they leave right after.
+  // One of each kind goes at a time; the newest one waits its turn.
+  async function performSave(kind) {
+    const run = now, m = machine;
+    if (!run || !m || ui.conflict) return;
+    if (kind === "auto" && !(ui.choseStartMode && run.pressed)) return; // never save the title screen over their spot
+    const taking = m.getSave(kind);
+    const work = (async () => {
+      const blob = await taking.catch(() => null);
+      if (!blob) { if (kind.startsWith("slot") && now === run) setMsg("Couldn't save right now.", "bad"); return; }
+      run.next[kind] = { id: s.newId(), core: m.core, blob };
+      if (run.busy.has(kind)) return;
+      run.busy.add(kind);
+      try {
+        while (run.next[kind]) {
+          const save = run.next[kind];
+          run.next[kind] = null;
+          save.basedOn = run.based[kind] || 0;
+          if (await sendSave(run, kind, save) === "conflict") { run.next[kind] = null; break; }
+        }
+      } finally { run.busy.delete(kind); }
+    })();
+    sending.add(work);
+    work.finally(() => sending.delete(work));
+    await taking.catch(() => null);
+  }
+
+  async function pickConflict(useMine) {
+    const cf = ui.conflict, run = now;
+    if (!cf || !run) return;
+    ui.conflict = null;
+    setMsg("");
+    updatePlayerOverlays();
+    let blob = cf.save.blob;
+    if (useMine) {
+      const how = await sendSave(run, cf.kind, { ...cf.save, id: s.newId(), basedOn: cf.newest.number });
+      if (now !== run || how === "conflict") return;
+      if (how === "kept") run.based[cf.kind] = cf.newest.number;
+    } else {
+      blob = await fetchSaveBlob(run.game.id, cf.newest.id).catch(() => null);
+      if (now !== run) return;
+      if (!blob) { // ask again instead of losing either one
+        ui.conflict = cf;
+        cf.trouble = "Couldn't get the other save. Try again.";
+        updatePlayerOverlays();
+        return;
+      }
+      run.based[cf.kind] = cf.newest.number;
+      s.keep(waitKey(run.game.id, cf.kind), null);
+      ui.saves = [cf.newest, ...ui.saves.filter((x) => x.id !== cf.newest.id)];
     }
-    try {
-      const resp = await fetch(s.link("/saves/" + encodeURIComponent(ui.playing.id) + "/" + encodeURIComponent(rec.id) + "/file"));
-      if (!resp.ok) throw new Error("Fetch failed");
-      await emu.loadSave(await resp.blob());
-      if (quiet) return;
-      ui.offerAuto = null;
-      setMsg(rec.kind.startsWith("slot") ? "Loaded " + rec.kind.slice(-1) + "!" : "Here you go!", "ok");
+    if (!machine) { loadGame(run); return; } // it was a save from last time; now the game can warm up
+    if (cf.kind === "battery") { run.pressed = false; bootMachine(run, blob); return; }
+    if (cf.kind === "auto" && !useMine) await useSnapshot(blob, cf.newest.core);
+    updatePlayerOverlays();
+  }
+
+  async function useSnapshot(blob, core) {
+    if (!machine) return false;
+    if (core !== machine.core) {
+      setMsg("That save is from a different emulator (" + core + "), so it can't be loaded.", "bad");
+      return false;
+    }
+    const ok = await machine.loadSnapshot(blob).catch(() => false);
+    if (!ok) setMsg("That save didn't work. Your game is still here.", "bad");
+    return ok;
+  }
+
+  async function loadSlot(rec) {
+    const run = now;
+    const blob = await fetchSaveBlob(run.game.id, rec.id).catch(() => null);
+    if (now !== run) return;
+    if (!blob) { setMsg("Couldn't load save.", "bad"); return; }
+    if (await useSnapshot(blob, rec.core)) setMsg("Loaded " + rec.kind.slice(-1) + "!", "ok");
+  }
+
+  function stopLoops() {
+    clearInterval(autoSaveTimer); autoSaveTimer = null;
+    cancelAnimationFrame(rafId); rafId = 0;
+    if (visHandler) document.removeEventListener("visibilitychange", visHandler);
+    if (hideHandler) window.removeEventListener("pagehide", hideHandler);
+    if (letGoHandler) { window.removeEventListener("blur", letGoHandler); window.removeEventListener("orientationchange", letGoHandler); }
+    visHandler = hideHandler = letGoHandler = null;
+  }
+
+  function startLoops() {
+    stopLoops();
+    autoSaveTimer = setInterval(() => { if (ui.phase === "playing") performSave("auto"); }, 60000);
+    // Locking the phone or switching apps: pause and save once. Coming back shows Play.
+    hideHandler = () => {
+      releaseAllInputs();
+      if (!machine || ui.phase !== "playing") return;
+      machine.pause();
+      ui.phase = "paused";
+      performSave("auto");
       updatePlayerOverlays();
+    };
+    visHandler = () => { if (document.hidden) hideHandler(); };
+    letGoHandler = () => releaseAllInputs();
+    document.addEventListener("visibilitychange", visHandler);
+    window.addEventListener("pagehide", hideHandler);
+    window.addEventListener("blur", letGoHandler);
+    window.addEventListener("orientationchange", letGoHandler);
+    rafId = requestAnimationFrame(pollGamepad);
+  }
+
+  function pollGamepad() {
+    if (!now) { rafId = 0; return; }
+    const gp = navigator.getGamepads ? [...navigator.getGamepads()].find((g) => g && g.connected) : null;
+    const on = (i) => Boolean(gp?.buttons[i]?.pressed);
+    const ax = gp?.axes[0] || 0, ay = gp?.axes[1] || 0;
+    const want = {
+      B: on(0), A: on(1), Y: on(2), X: on(3), L: on(4), R: on(5), SELECT: on(8), START: on(9),
+      UP: on(12) || ay < -0.5, DOWN: on(13) || ay > 0.5, LEFT: on(14) || ax < -0.5, RIGHT: on(15) || ax > 0.5,
+    };
+    for (const code in want) {
+      if (want[code] === padHeld.has(code)) continue;
+      if (want[code]) padHeld.add(code); else padHeld.delete(code);
+      syncButton(code);
+    }
+    rafId = requestAnimationFrame(pollGamepad);
+  }
+
+  function breakGame(message) {
+    if (machine) { machine.stop(); machine = null; }
+    ui.phase = "broken";
+    ui.brokenMsg = message || "Couldn't start this game.";
+    updatePlayerOverlays();
+  }
+
+  function bootMachine(run, batteryBlob) {
+    if (machine) { machine.stop(); machine = null; }
+    ui.phase = "warming";
+    updatePlayerOverlays();
+    const mine = (fn) => (...a) => { if (now === run && machine === m) fn(...a); };
+    const m = createMachine(playBox, run.game, batteryBlob, {
+      ready: mine(() => {
+        ui.phase = ui.autoCandidate && !ui.choseStartMode ? "choice" : "ready";
+        updatePlayerOverlays();
+      }),
+      playing: mine(() => { ui.phase = "playing"; updatePlayerOverlays(); }),
+      batteryChanged: mine(() => performSave("battery")),
+      broken: mine((message) => breakGame(message)),
+    });
+    machine = m;
+  }
+
+  function startGame(game) {
+    if (ui.playing) return;
+    if (typeof s.stopMusic === "function") s.stopMusic();
+    ui.playing = game;
+    playShell = null;
+    s.deeper(exitGame); // the phone's back button leaves the game, not the Arcade
+    s.ask("POST", "/arcade/games/" + encodeURIComponent(game.id) + "/played", {}).catch(() => {});
+    openGame(game);
+  }
+
+  function openGame(game) {
+    const run = now = { game, based: {}, next: {}, busy: new Set(), pressed: false };
+    Object.assign(ui, { phase: "warming", choseStartMode: false, menuOpen: false, conflict: null, autoCandidate: null, saves: [], saveTrouble: false, msg: "", msgKind: "" });
+    render();
+    updatePlayerOverlays();
+    startLoops();
+    loadGame(run);
+  }
+
+  async function loadGame(run) {
+    const game = run.game;
+    const gone = () => now !== run;
+    // If they just left this game, let that save land first
+    if (sending.size) await Promise.race([Promise.allSettled([...sending]), new Promise((r) => setTimeout(r, 3000))]);
+    if (gone()) return;
+    try {
+      const r = await s.ask("GET", "/saves/" + encodeURIComponent(game.id));
+      if (gone()) return;
+      if (r.status >= 400 || !Array.isArray(r.body?.saves)) throw new Error("No saves");
+      ui.saves = r.body.saves;
+      for (const sv of ui.saves) run.based[sv.kind] = Math.max(run.based[sv.kind] || 0, sv.number);
+
+      // Send what's been waiting on this phone first
+      const still = {};
+      for (const kind of KINDS) {
+        const waiting = await waitingSave(game.id, kind);
+        if (!waiting) continue;
+        const how = await sendSave(run, kind, waiting);
+        if (gone() || how === "conflict") return; // they pick, and then it starts over from here
+        if (how === "kept") still[kind] = waiting;
+      }
+
+      const bat = ui.saves.find((x) => x.kind === "battery");
+      const auto = ui.saves.find((x) => x.kind === "auto");
+      const [batBlob, autoBlob] = await Promise.all([
+        still.battery ? still.battery.blob : bat ? fetchSaveBlob(game.id, bat.id) : null,
+        still.auto ? still.auto.blob : auto ? fetchSaveBlob(game.id, auto.id) : null,
+      ]);
+      if (gone()) return;
+      if (bat && !batBlob) throw new Error("No battery");
+      const autoCore = (still.auto || auto)?.core;
+      bootMachine(run, batBlob);
+      if (autoBlob && autoCore === machine.core) ui.autoCandidate = { blob: autoBlob };
     } catch {
-      setMsg("Couldn't load save.", "bad");
+      // Starting without their save would look like it was gone
+      if (!gone()) breakGame("Couldn't get your saved game. Check the internet.");
     }
-  }
-
-  function stopTimersAndHooks() {
-    if (autoSaveTimer) { clearInterval(autoSaveTimer); autoSaveTimer = null; }
-    if (gamepadTimer) { clearInterval(gamepadTimer); gamepadTimer = null; }
-    if (visHandler) { document.removeEventListener("visibilitychange", visHandler); visHandler = null; }
-    if (hideHandler) { window.removeEventListener("pagehide", hideHandler); hideHandler = null; }
-  }
-
-  function releaseAllPointers() {
-    for (const entry of activePointers.values()) {
-      entry.btn.classList.remove("down");
-    }
-    activePointers.clear();
-    if (emu) emu.releaseAll();
   }
 
   function exitGame() {
-    releaseAllPointers();
-    if (emu) {
-      emu.pause();
-      performSave("auto"); // finishes by itself, no need to wait for the signal
-      emu.stop();
-      emu = null;
-    }
-    stopTimersAndHooks();
-    playCanvas = null;
-    playShell = null;
-    playBanner = null;
-    playMenuBox = null;
-    playOfferBox = null;
-    playConflictBox = null;
-    padButtonsByCode.clear();
+    if (!ui.playing) return;
+    releaseAllInputs();
+    const m = machine;
+    if (m && ui.phase === "playing") {
+      m.pause();
+      performSave("auto").finally(() => m.stop()); // the save is sent by itself, no need to wait
+    } else if (m) m.stop();
+    stopLoops();
+    machine = null;
+    now = null;
+    playShell = playBox = playBanner = playOverlay = playMenuBox = null;
+    btnEls.clear();
+    touchHeld.clear();
+    dpadInds = {};
     ui.playing = null;
+    ui.phase = "idle";
     ui.menuOpen = false;
-    ui.offerAuto = null;
     ui.conflict = null;
-    render();
-  }
-
-  async function startGame(game) {
-    // Hook for stopping Music when an arcade game starts (wired by street)
-    if (typeof s.stopMusic === "function") s.stopMusic();
-    ui.playing = game;
-    ui.menuOpen = false;
+    ui.autoCandidate = null;
     ui.msg = "";
-    ui.conflict = null;
-    playShell = null;
-    playCanvas = null;
-    ui.saves = [];
-    basedOn = {};
-    s.deeper(exitGame);
-    s.ask("POST", "/arcade/games/" + encodeURIComponent(game.id) + "/played", {}).catch(() => {});
-    await refreshSaves(game.id);
-    if (ui.playing !== game) return; // they already went back
     render();
-    if (!playCanvas) return;
-    const machine = emu = createFakeEmulator(playCanvas, game, () => performSave("battery"));
-    // First send what's been waiting on this phone
-    let mine = null;
-    for (const kind of KINDS) {
-      const waiting = waitingSave(game.id, kind);
-      if (!waiting) continue;
-      const how = await performSave(kind, waiting);
-      if (emu !== machine) return;
-      if (kind === "battery" && how !== "saved") mine = waiting;
-      if (how === "conflict") break;
-    }
-    const newestBat = ui.saves.find((x) => x.kind === "battery");
-    if (mine) await emu.loadSave(mine.blob);
-    else if (newestBat) await loadSaveRecord(newestBat, true);
-    if (emu !== machine) return;
-    ui.offerAuto = ui.saves.find((x) => x.kind === "auto" && x.core === machine.core) || null;
-    if (!ui.conflict) emu.start();
-    updatePlayerOverlays();
-    stopTimersAndHooks();
-    autoSaveTimer = setInterval(() => performSave("auto"), 60000);
-    visHandler = () => {
-      if (document.hidden && emu) { releaseAllPointers(); performSave("auto"); }
-    };
-    hideHandler = () => { if (emu) { releaseAllPointers(); performSave("auto"); } };
-    document.addEventListener("visibilitychange", visHandler);
-    window.addEventListener("pagehide", hideHandler);
-    gamepadTimer = setInterval(() => {
-      if (!emu || !navigator.getGamepads) return;
-      const gp = navigator.getGamepads()[0];
-      if (!gp) return;
-      emu.setButton("A", Boolean(gp.buttons[0]?.pressed));
-      emu.setButton("B", Boolean(gp.buttons[1]?.pressed));
-      emu.setButton("UP", Boolean(gp.axes[1] < -0.5 || gp.buttons[12]?.pressed));
-      emu.setButton("DOWN", Boolean(gp.axes[1] > 0.5 || gp.buttons[13]?.pressed));
-      emu.setButton("LEFT", Boolean(gp.axes[0] < -0.5 || gp.buttons[14]?.pressed));
-      emu.setButton("RIGHT", Boolean(gp.axes[0] > 0.5 || gp.buttons[15]?.pressed));
-    }, 100);
+    if (root) loadShelf();
   }
 
-  function syncCodeState(code) {
-    let held = false;
-    for (const entry of activePointers.values()) {
-      if (entry.code === code) { held = true; break; }
-    }
-    const btns = padButtonsByCode.get(code) || [];
-    for (const b of btns) b.classList.toggle("down", held);
-    if (emu) emu.setButton(code, held);
-  }
-
-  function hitPadBtn(clientX, clientY) {
-    const hit = document.elementFromPoint(clientX, clientY);
-    return hit && hit.closest ? hit.closest(".pad-btn[data-code]") : null;
-  }
-
-  function bindMultiTouchZone(zone) {
-    const setPointerTarget = (pointerId, targetBtn) => {
-      const prev = activePointers.get(pointerId);
-      const nextCode = targetBtn ? targetBtn.dataset.code : null;
-      if (prev && prev.code === nextCode) return;
-      if (prev) {
-        activePointers.delete(pointerId);
-        syncCodeState(prev.code);
-      }
-      if (targetBtn && nextCode) {
-        activePointers.set(pointerId, { btn: targetBtn, code: nextCode });
-        syncCodeState(nextCode);
-      }
-    };
-    const clearPointer = (ev) => {
-      const prev = activePointers.get(ev.pointerId);
-      if (prev) {
-        activePointers.delete(ev.pointerId);
-        syncCodeState(prev.code);
-      }
-    };
-    zone.addEventListener("pointerdown", (ev) => {
-      const btn = hitPadBtn(ev.clientX, ev.clientY);
-      if (!btn) return;
-      ev.preventDefault();
-      try { zone.setPointerCapture(ev.pointerId); } catch {}
-      setPointerTarget(ev.pointerId, btn);
-    });
-    zone.addEventListener("pointermove", (ev) => {
-      if (!activePointers.has(ev.pointerId)) return;
-      ev.preventDefault();
-      setPointerTarget(ev.pointerId, hitPadBtn(ev.clientX, ev.clientY));
-    });
-    zone.addEventListener("pointerup", clearPointer);
-    zone.addEventListener("pointercancel", clearPointer);
-    zone.addEventListener("lostpointercapture", clearPointer);
-  }
-
-  function makeTouchBtn(label, code) {
+  function makePadButton(label, code, area) {
     const b = el("button", "pad-btn", label);
     b.type = "button";
     b.dataset.code = code;
-    if (!padButtonsByCode.has(code)) padButtonsByCode.set(code, []);
-    padButtonsByCode.get(code).push(b);
+    if (area) b.style.gridArea = area;
+    btnEls.set(code, [b]);
     return b;
+  }
+
+  // A thumb can slide from one button to the next without lifting
+  function bindButtons(zone) {
+    const on = new Map(); // pointerId -> code
+    const set = (pid, code) => {
+      const was = on.get(pid);
+      if (was === code) return;
+      if (was) { touchHeld.get(was)?.delete(pid); on.delete(pid); syncButton(was); }
+      if (!code) return;
+      if (!touchHeld.has(code)) touchHeld.set(code, new Set());
+      touchHeld.get(code).add(pid);
+      on.set(pid, code);
+      syncButton(code);
+    };
+    const under = (ev) => document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.("#place-arcade .pad-btn")?.dataset.code;
+    const held = new Set();
+    zone.addEventListener("pointerdown", (ev) => {
+      const b = ev.target.closest?.(".pad-btn");
+      if (!b) return;
+      ev.preventDefault();
+      held.add(ev.pointerId);
+      try { zone.setPointerCapture(ev.pointerId); } catch {}
+      set(ev.pointerId, b.dataset.code);
+    });
+    zone.addEventListener("pointermove", (ev) => { if (held.has(ev.pointerId)) set(ev.pointerId, under(ev)); });
+    for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) zone.addEventListener(t, (ev) => { if (held.delete(ev.pointerId)) set(ev.pointerId, null); });
+  }
+
+  // One-piece D-pad: thumb in the corner between UP and RIGHT presses both!
+  function makeOnePieceDpad() {
+    const pad = el("div", "dpad-pad");
+    const h = el("div", "dpad-cross-h");
+    const v = el("div", "dpad-cross-v");
+    const upI = el("div", "dpad-ind up", "▲");
+    const dnI = el("div", "dpad-ind dn", "▼");
+    const lfI = el("div", "dpad-ind lf", "◀");
+    const rtI = el("div", "dpad-ind rt", "▶");
+    dpadInds = { UP: upI, DOWN: dnI, LEFT: lfI, RIGHT: rtI };
+    pad.append(h, v, upI, dnI, lfI, rtI);
+
+    const activeDirs = new Map(); // pointerId -> Set<dir>
+    const apply = (pid, ev) => {
+      const r = pad.getBoundingClientRect();
+      const dx = (ev.clientX - (r.left + r.width / 2)) / (r.width / 2);
+      const dy = (ev.clientY - (r.top + r.height / 2)) / (r.height / 2);
+      const next = new Set();
+      if (dy < -0.28) next.add("UP");
+      if (dy > 0.28) next.add("DOWN");
+      if (dx < -0.28) next.add("LEFT");
+      if (dx > 0.28) next.add("RIGHT");
+      const prev = activeDirs.get(pid) || new Set();
+      activeDirs.set(pid, next);
+      for (const dir of ["UP", "DOWN", "LEFT", "RIGHT"]) {
+        if (!touchHeld.has(dir)) touchHeld.set(dir, new Set());
+        if (next.has(dir)) touchHeld.get(dir).add(pid);
+        else if (prev.has(dir)) touchHeld.get(dir).delete(pid);
+        syncButton(dir);
+      }
+    };
+    const clear = (pid) => {
+      const prev = activeDirs.get(pid);
+      activeDirs.delete(pid);
+      if (prev) {
+        for (const dir of prev) {
+          const set = touchHeld.get(dir);
+          if (set) { set.delete(pid); syncButton(dir); }
+        }
+      }
+    };
+    pad.addEventListener("pointerdown", (ev) => { ev.preventDefault(); try { pad.setPointerCapture(ev.pointerId); } catch {} apply(ev.pointerId, ev); });
+    pad.addEventListener("pointermove", (ev) => { if (!activeDirs.has(ev.pointerId)) return; ev.preventDefault(); apply(ev.pointerId, ev); });
+    pad.addEventListener("pointerup", (ev) => clear(ev.pointerId));
+    pad.addEventListener("pointercancel", (ev) => clear(ev.pointerId));
+    pad.addEventListener("lostpointercapture", (ev) => clear(ev.pointerId));
+    return pad;
+  }
+
+  function updatePlayerOverlays() {
+    if (!playShell) return;
+    updateBanner();
+    playOverlay.textContent = "";
+    playOverlay.style.display = ui.phase === "playing" && !ui.conflict ? "none" : "flex";
+    const big = (cls, text, onTap) => { const b = el("button", "btn " + cls, text); b.onclick = onTap; return b; };
+    const row = el("div", "row");
+    if (ui.conflict) {
+      if (ui.conflict.trouble) playOverlay.append(el("div", "", ui.conflict.trouble));
+      playOverlay.append(el("div", "", "Played on another phone! Use this phone's save or the other one's (" + new Date(ui.conflict.newest.createdAt).toLocaleTimeString() + ")?"), row);
+      row.append(big("pink", "Use this phone's", () => pickConflict(true)), big("neon", "Use other phone's", () => pickConflict(false)));
+    } else if (ui.phase === "warming") {
+      if (ui.playing.hasCover) {
+        const pic = document.createElement("img");
+        pic.className = "warm-cover";
+        pic.src = s.link("/arcade/games/" + encodeURIComponent(ui.playing.id) + "/cover");
+        pic.alt = "";
+        pic.onerror = () => pic.remove();
+        playOverlay.appendChild(pic);
+      }
+      playOverlay.appendChild(el("div", "", "Warming up…"));
+    } else if (ui.phase === "choice") {
+      row.append(
+        big("neon", "▶️ Keep going", async () => {
+          const m = machine;
+          if (!m || !ui.autoCandidate) return;
+          const going = m.loadSnapshot(ui.autoCandidate.blob).catch(() => false);
+          ui.choseStartMode = true;
+          m.start(); // in the tap itself, or phones won't allow sound
+          if (await going || machine !== m) return;
+          m.pause();
+          ui.choseStartMode = false;
+          ui.phase = "choice";
+          setMsg("That save didn't work.", "bad");
+          updatePlayerOverlays();
+        }),
+        big("", "⏮️ From the start", () => { ui.choseStartMode = true; machine?.start(); }),
+      );
+      playOverlay.append(el("div", "", "Where do you want to start?"), row);
+    } else if (ui.phase === "ready" || ui.phase === "paused") {
+      playOverlay.appendChild(big("neon", "▶️ Play", () => { ui.choseStartMode = true; machine?.start(); }));
+    } else if (ui.phase === "broken") {
+      row.append(big("neon", "Try again", () => openGame(ui.playing)), big("bad", "Exit", () => s.back()));
+      playOverlay.append(el("div", "", ui.brokenMsg), row);
+    }
+
+    playMenuBox.textContent = "";
+    if (ui.menuOpen) {
+      const canSave = !ui.conflict && (ui.phase === "playing" || ui.phase === "paused");
+      const mRow = el("div", "menu-grid");
+      ["slot1", "slot2", "slot3"].forEach((slot) => {
+        const sv = big("neon", "Save " + slot.slice(-1), () => performSave(slot));
+        const rec = ui.saves.find((x) => x.kind === slot);
+        const ld = big("", "Load " + slot.slice(-1), () => { if (confirm("Load " + slot.slice(-1) + "? This goes back in time.")) loadSlot(rec); });
+        sv.disabled = !canSave;
+        ld.disabled = !canSave || !rec;
+        mRow.append(sv, ld);
+      });
+      mRow.appendChild(big("", machine?.isMuted() ? "Unmute" : "Mute", () => { if (machine) { machine.mute(!machine.isMuted()); updatePlayerOverlays(); } }));
+      playMenuBox.appendChild(mRow);
+    }
+  }
+
+  function buildPlayerShell() {
+    btnEls.clear();
+    const wrap = el("div", "play-shell");
+    wrap.addEventListener("contextmenu", (ev) => ev.preventDefault()); // the phone's long-press menu
+    const top = el("div", "top-bar");
+    const menuB = el("button", "btn neon", "Menu");
+    menuB.onclick = () => { ui.menuOpen = !ui.menuOpen; menuB.textContent = ui.menuOpen ? "Close" : "Menu"; updatePlayerOverlays(); };
+    const exitB = el("button", "btn bad", "Exit");
+    exitB.onclick = () => s.back();
+    top.append(menuB, el("b", "game-name", ui.playing.title), exitB);
+
+    const layout = el("div", "stage-layout");
+    const scr = el("div", "screen-wrap");
+    playBox = el("div", "machine-box");
+    playOverlay = el("div", "overlay");
+    playBanner = el("div", "notice play-msg");
+    playMenuBox = el("div", "menu-box");
+    scr.append(playBox, playOverlay, playMenuBox, playBanner);
+
+    const pad = makeOnePieceDpad();
+    pad.style.gridArea = "pad";
+    const abxy = el("div", "abxy");
+    // Where they sit on the real controllers
+    abxy.append(...(ui.playing.console === "snes"
+      ? [makePadButton("X", "X", "x"), makePadButton("Y", "Y", "y"), makePadButton("A", "A", "a"), makePadButton("B", "B", "b")]
+      : [makePadButton("A", "A", "a"), makePadButton("B", "B", "b")]));
+    layout.append(scr, makePadButton("L", "L", "l"), makePadButton("R", "R", "r"), pad, abxy,
+      makePadButton("Select", "SELECT", "sel"), makePadButton("Start", "START", "sta"));
+    bindButtons(layout);
+    wrap.append(top, layout);
+    playShell = wrap;
+    updatePlayerOverlays();
+    return wrap;
   }
 
   function renderTestPanel() {
@@ -580,13 +951,17 @@ const PLACE = (() => {
       const l = el("label");
       const c = document.createElement("input");
       c.type = "checkbox"; c.checked = checked;
-      c.onchange = () => { onChange(c.checked); loadShelf(); };
+      c.onchange = () => { onChange(c.checked); if (!ui.playing) loadShelf(); };
       l.append(c, document.createTextNode(" " + label));
       box.appendChild(l);
     };
     if (typeof pretend !== "undefined") {
       addChk("No internet", pretend.offline, (v) => { pretend.offline = v; });
       addChk("Empty shelf", pretend.empty, (v) => { pretend.empty = v; });
+      addChk("Slow loading", pretend.slowLoad, (v) => { pretend.slowLoad = v; });
+      addChk("Won't start", pretend.wontStart, (v) => { pretend.wontStart = v; });
+      addChk("Save that changes", pretend.saveChanges, (v) => { pretend.saveChanges = v; });
+      addChk("Phone full", pretend.phoneFull, (v) => { pretend.phoneFull = v; });
       addChk("Conflict next save", pretend.forceConflict, (v) => { pretend.forceConflict = v; });
     }
     return box;
@@ -635,14 +1010,12 @@ const PLACE = (() => {
       wrap.appendChild(el("div", "empty", "Ask your grown-up to add some games."));
       return wrap;
     }
-    // Each game appears in ONLY ONE group
     const seen = new Set();
     const recent = ui.games.filter((g) => g.lastPlayedAt).sort((a, b) => new Date(b.lastPlayedAt) - new Date(a.lastPlayedAt));
     recent.forEach((g) => seen.add(g.id));
     const favs = ui.games.filter((g) => !seen.has(g.id) && g.isFavorite);
     favs.forEach((g) => seen.add(g.id));
     const rest = ui.games.filter((g) => !seen.has(g.id));
-
     const addGroup = (title, items) => {
       if (!items.length) return;
       wrap.appendChild(el("h2", "sec-title", title));
@@ -656,151 +1029,18 @@ const PLACE = (() => {
     return wrap;
   }
 
-  function updatePlayerOverlays() {
-    if (!playShell) return;
-    updateBanner();
-    if (playOfferBox) {
-      playOfferBox.textContent = "";
-      if (ui.offerAuto && !ui.conflict) {
-        const ob = el("div", "notice");
-        ob.appendChild(el("span", "", "Keep going from " + new Date(ui.offerAuto.createdAt).toLocaleTimeString() + "? "));
-        const go = el("button", "btn neon", "Keep going");
-        go.onclick = () => loadSaveRecord(ui.offerAuto);
-        const skip = el("button", "btn", "No");
-        skip.onclick = () => { ui.offerAuto = null; updatePlayerOverlays(); };
-        ob.append(go, skip);
-        playOfferBox.appendChild(ob);
-      }
-    }
-    if (playConflictBox) {
-      playConflictBox.textContent = "";
-      if (ui.conflict) {
-        const cb = el("div", "notice bad");
-        cb.appendChild(el("div", "", "Use this phone's save or the other one's (" + new Date(ui.conflict.newest.createdAt).toLocaleTimeString() + ")?"));
-        const r = el("div", "row");
-        const mine = el("button", "btn pink", "Use this phone's");
-        mine.onclick = async () => {
-          ui.offerAuto = null;
-          const cf = ui.conflict; ui.conflict = null;
-          setMsg("");
-          if (cf.kind === "battery" || cf.kind === "auto") await emu?.loadSave(cf.save.blob);
-          await performSave(cf.kind, { ...cf.save, id: s.newId(), basedOn: cf.newest.number });
-          if (emu && !ui.conflict) emu.start();
-          updatePlayerOverlays();
-        };
-        const theirs = el("button", "btn neon", "Use other phone's");
-        theirs.onclick = async () => {
-          const cf = ui.conflict; ui.conflict = null;
-          setMsg("");
-          basedOn[cf.kind] = cf.newest.number;
-          s.keep(waitKey(ui.playing.id, cf.kind), null);
-          ui.saves = [cf.newest, ...ui.saves.filter((x) => x.id !== cf.newest.id)];
-          await loadSaveRecord(cf.newest);
-          if (emu) emu.start();
-          updatePlayerOverlays();
-        };
-        r.append(mine, theirs);
-        cb.appendChild(r);
-        playConflictBox.appendChild(cb);
-      }
-    }
-    if (playMenuBox) {
-      playMenuBox.textContent = "";
-      if (ui.menuOpen) {
-        const m = el("div", "notice");
-        const mRow = el("div", "row");
-        ["slot1", "slot2", "slot3"].forEach((slot) => {
-          const sv = el("button", "btn neon", "Save " + slot.slice(-1));
-          sv.onclick = () => performSave(slot);
-          const rec = ui.saves.find((x) => x.kind === slot);
-          const ld = el("button", "btn", "Load " + slot.slice(-1));
-          ld.disabled = !rec;
-          ld.onclick = () => { if (confirm("Load " + slot + "? This goes back in time.")) loadSaveRecord(rec); };
-          mRow.append(sv, ld);
-        });
-        const muteB = el("button", "btn", emu && emu.isMuted() ? "Unmute" : "Mute");
-        muteB.onclick = () => { if (emu) { emu.mute(!emu.isMuted()); updatePlayerOverlays(); } };
-        mRow.appendChild(muteB);
-        m.appendChild(mRow);
-        playMenuBox.appendChild(m);
-      }
-    }
-  }
-
-  function buildPlayerShell() {
-    padButtonsByCode.clear();
-    const wrap = el("div");
-    playBanner = el("div", "notice");
-    playBanner.style.display = "none";
-    wrap.appendChild(playBanner);
-
-    const scr = el("div", "screen");
-    playCanvas = document.createElement("canvas");
-    playCanvas.className = "canvas";
-    playCanvas.width = 320;
-    playCanvas.height = 180;
-    scr.appendChild(playCanvas);
-    wrap.appendChild(scr);
-
-    playOfferBox = el("div");
-    wrap.appendChild(playOfferBox);
-    playConflictBox = el("div");
-    wrap.appendChild(playConflictBox);
-
-    const touchZone = el("div");
-    touchZone.style.touchAction = "none";
-    const ctrl = el("div", "controls");
-    const dpad = el("div", "dpad");
-    dpad.append(el("div"), makeTouchBtn("▲", "UP"), el("div"),
-      makeTouchBtn("◀", "LEFT"), el("div"), makeTouchBtn("▶", "RIGHT"),
-      el("div"), makeTouchBtn("▼", "DOWN"), el("div"));
-    const abxy = el("div", "abxy");
-    abxy.appendChild(makeTouchBtn("A", "A"));
-    abxy.appendChild(makeTouchBtn("B", "B"));
-    if (ui.playing.console === "snes") {
-      abxy.appendChild(makeTouchBtn("X", "X"));
-      abxy.appendChild(makeTouchBtn("Y", "Y"));
-    }
-    ctrl.append(dpad, abxy);
-    touchZone.appendChild(ctrl);
-
-    const shoulders = el("div", "row");
-    shoulders.style.touchAction = "none";
-    shoulders.append(makeTouchBtn("L", "L"), makeTouchBtn("R", "R"), makeTouchBtn("Select", "SELECT"), makeTouchBtn("Start", "START"));
-    touchZone.appendChild(shoulders);
-    bindMultiTouchZone(touchZone);
-    wrap.appendChild(touchZone);
-
-    const bar = el("div", "row");
-    const menuB = el("button", "btn neon", "Menu");
-    menuB.onclick = () => { ui.menuOpen = !ui.menuOpen; menuB.textContent = ui.menuOpen ? "Close Menu" : "Menu"; updatePlayerOverlays(); };
-    const exitB = el("button", "btn bad", "Exit");
-    exitB.onclick = () => s.back();
-    bar.append(menuB, exitB);
-    wrap.appendChild(bar);
-
-    playMenuBox = el("div");
-    wrap.appendChild(playMenuBox);
-    playShell = wrap;
-    updatePlayerOverlays();
-    return wrap;
-  }
-
   function render() {
     if (!root) return;
-    if (ui.playing && playShell) {
-      updatePlayerOverlays();
-      return;
-    }
+    if (ui.playing && playShell) { updatePlayerOverlays(); return; }
     root.textContent = "";
     const hero = el("div", "hero");
     const hl = el("div");
-    hl.append(el("h1", "", "🕹️ Arcade"), el("p", "", ui.playing ? ui.playing.title : "Pick a cabinet"));
+    hl.append(el("h1", "", "🕹️ Arcade"), el("p", "", "Pick a cabinet"));
     const tBtn = el("button", "btn", "Test");
     tBtn.onclick = () => { ui.showTest = !ui.showTest; render(); };
     hero.append(hl);
     if (typeof pretend !== "undefined") hero.append(tBtn); // only on this building's own test page
-    root.appendChild(hero);
+    if (!ui.playing) root.appendChild(hero);
     if (ui.showTest) root.appendChild(renderTestPanel());
     if (ui.playing) {
       root.appendChild(buildPlayerShell());
@@ -828,9 +1068,11 @@ const PLACE = (() => {
       loadShelf();
     },
     close() {
+      const box = root;
+      root = null; // nothing gets drawn while leaving
       if (ui.playing) exitGame();
-      stopTimersAndHooks();
-      if (root) { root.remove(); root = null; }
+      stopLoops();
+      if (box) box.remove();
     },
   };
 })();

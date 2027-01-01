@@ -57,6 +57,8 @@ If an older file here says something different, this one is right.
 
 ---
 
+> **Where it's at:** Parts 30, 31, 32 and 35 are built, checked and in `web/buildings/`. 32 shows names once the server sends `endedBy`. Parts 33 and 34 are built but not in yet, because they need the server side first (see "For Claude", 2).
+
 # Part 30: Move things in My Room
 
 GOGGLES:

@@ -9,6 +9,8 @@ A small private website for one family. The back end is built, and so are the sc
 - Open `web/index.html` straight from a folder to try it with pretend data. Pretend PINs: 0042 for Kid 1, 1234 for everybody else. Any building file opens by itself too.
 - The arcade plays a pretend test game for now. A real emulator still has to be added.
 
+What's left to build is in `FINISH-SPEC.md`.
+
 ## The practice copy
 
 The whole site with pretend people, on your own Wi-Fi. Nothing goes online, and it's all erased when you stop it.

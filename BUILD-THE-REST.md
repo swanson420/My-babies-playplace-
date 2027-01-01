@@ -582,7 +582,7 @@ Not tried yet, because it needs the real account: steps 4 and 5.
 
 # From trying it on a phone
 
-Not fixed yet.
+Not fixed yet. Written up in `FINISH-SPEC.md`, along with everything else that's left.
 
 - **My Room:** once a decoration is in the room, press and hold it, slide it anywhere, and let go to leave it there. No tapping where it goes.
 - **My Room:** pulling down on a decoration refreshes the whole page. Dragging must never do that. Check the other buildings for it too.
